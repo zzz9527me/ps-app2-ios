@@ -88,7 +88,7 @@ enum CollectionFrame {
         case .tiny:
             return frame("FFFDF6", 450, bottom: 2360, [line("PHOTO BOOTH", heavy, 2.7, ink, x: 22)])
         case .negative:
-            return frame("211F20", 840, top: 370, bottom: 1080,
+            return frame("211F20", 840, bottom: 1080, top: 370,
                          [line("35 mm     ·     FRAME 01", mono, 3, "EEA446")])
         case .subtitles:
             return frame("08090B", 0, bottom: 1660, top: 1170, [
