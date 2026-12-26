@@ -53,6 +53,7 @@ struct Catalog: Codable, Sendable {
     var shots = [Shot]()
     var designs = [Design]()
     var recipes = [Recipe]()
+    var controls = [SavedControl]()
     var recoveries = [Recovery]()
     var batches = [BatchPlan]()
     var imports = [ImportReceipt]()
@@ -93,6 +94,9 @@ struct Catalog: Codable, Sendable {
             case "b": result.batches.append(try decoder.decode(BatchPlan.self, from: entry.content))
             case "p": result.shots.append(try decoder.decode(Shot.self, from: entry.content))
             case "d": result.designs.append(try decoder.decode(Design.self, from: entry.content))
+            case "n":
+                if let file = try? decoder.decode(SavedControl.self, from: entry.content),
+                   (try? file.validate()) != nil { result.controls.append(file) }
             case "r": result.recipes.append(try decoder.decode(Recipe.self, from: entry.content))
             default: break
             }
@@ -102,10 +106,11 @@ struct Catalog: Codable, Sendable {
         result.batches.sort { $0.updated > $1.updated }
         result.shots.sort { $0.imported > $1.imported }
         result.designs.sort { $0.updated > $1.updated }
+        result.controls.sort { $0.saved > $1.saved }
         result.recipes.sort { $0.modified > $1.modified }
         return result
     }
-    private func entry(_ key: String) throws -> LibraryEntry? {
+    func entry(_ key: String) throws -> LibraryEntry? {
         let request = FetchDescriptor<LibraryEntry>(predicate: #Predicate { $0.key == key })
         return try modelContext.fetch(request).first
     }
@@ -117,7 +122,7 @@ struct Catalog: Codable, Sendable {
             else { modelContext.insert(LibraryEntry(key: key, content: bytes)) }
         } else if let found { modelContext.delete(found) }
     }
-    private func store(_ key: String, _ value: (some Encodable)?) throws {
+    func store(_ key: String, _ value: (some Encodable)?) throws {
         do { try stage(key, value); try modelContext.save() } catch { modelContext.rollback(); throw error }
     }
     func save(_ shot: Shot) throws { try store("p"+shot.id, shot) }

@@ -51,11 +51,11 @@ public enum Studio {
             }
             size = pixels
         } else {
-        guard let w = props[kCGImagePropertyPixelWidth] as? Int, let h = props[kCGImagePropertyPixelHeight] as? Int,
-            let input = PixelSize(width: w, height: h), input.pixelCount <= 160_000_000, max(w,h) <= 65535,
-            let oriented = orientedSize(of: input, exifOrientation: props[kCGImagePropertyOrientation] as? Int ?? 1)
-            else { throw StudioError("照片尺寸或方向异常，请选择其他文件。") }
-        size = oriented
+            guard let w = props[kCGImagePropertyPixelWidth] as? Int, let h = props[kCGImagePropertyPixelHeight] as? Int,
+                let input = PixelSize(width: w, height: h), input.pixelCount <= 160_000_000, max(w,h) <= 65535,
+                let oriented = orientedSize(of: input, exifOrientation: props[kCGImagePropertyOrientation] as? Int ?? 1)
+                else { throw StudioError("照片尺寸或方向异常，请选择其他文件。") }
+            size = oriented
         }
         let exif = props[kCGImagePropertyExifDictionary] as? [CFString: Any] ?? [:]
         let tiff = props[kCGImagePropertyTIFFDictionary] as? [CFString: Any] ?? [:]

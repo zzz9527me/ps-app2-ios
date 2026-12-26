@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 
 struct RecipesView: View {
     @Environment(Library.self) private var library
+    @State private var cloud = false
     @State private var draft: Recipe?
     @State private var query = ""
     @State private var group = ""
@@ -28,6 +29,10 @@ struct RecipesView: View {
                     Button { importing = true } label: { RoundIcon("square.and.arrow.down") }.accessibilityLabel("导入个人方案")
                     Button { draft = Recipe() } label: { RoundIcon("plus") }.accessibilityLabel("新建个人方案")
                 }
+                Button { cloud = true } label: {
+                    ActionRow(symbol: "icloud.and.arrow.down", title: "尼康云创与机身同步",
+                              detail: "官方配方  ·  优化校准文件 \(library.data.controls.count)")
+                }.buttonStyle(.plain).accessibilityIdentifier("cloud.open")
                 if library.data.recipes.isEmpty { introduction }
                 else {
                     HStack {
@@ -50,11 +55,15 @@ struct RecipesView: View {
                         ForEach(results) { note in card(note) }
                     }
                 }
-                Label("个人记录仅供拍摄参考。授权 Imaging Recipe 目录及相机写入暂未开放。", systemImage: "info.circle")
+                Label("个人笔记仅供拍摄参考，不能用作机身优化校准文件。", systemImage: "info.circle")
                     .font(.footnote).foregroundStyle(.secondary).lineSpacing(4)
             }.page()
         }
         .background(Color.night.ignoresSafeArea())
+        .sheet(isPresented: $cloud) { CloudView() }
+        #if DEBUG && targetEnvironment(simulator)
+        .onAppear { if ProcessInfo.processInfo.arguments.contains("show-cloud") { cloud = true } }
+        #endif
         .sheet(item: $draft) { note in RecipeEditor(note: note) }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { response in
             Task {

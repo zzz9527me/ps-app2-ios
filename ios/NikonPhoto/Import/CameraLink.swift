@@ -1,6 +1,7 @@
 #if CAMERA_TRIAL || DEBUG
 import Foundation
 import Network
+import os
 import PhotoDomain
 import ImageCore
 import CoreBluetooth
@@ -14,9 +15,17 @@ final class WiFiPipe: CameraPipe {
         let parameters = NWParameters.tcp
         parameters.requiredInterfaceType = .wifi
         link = NWConnection(host: NWEndpoint.Host(address), port: 15740, using: parameters)
-        link.start(queue: queue)
+
     }
 
+    private let started = OSAllocatedUnfairLock(initialState: false)
+    private func startIfNeeded() {
+        started.withLock { active in
+            guard !active else { return }
+            active = true
+            link.start(queue: queue)
+        }
+    }
     func cancel() { link.cancel() }
     private func deadline() -> DispatchWorkItem {
         let timer = DispatchWorkItem { [link] in link.cancel() }
@@ -24,6 +33,7 @@ final class WiFiPipe: CameraPipe {
         return timer
     }
     func write(_ data: Data) async throws {
+        startIfNeeded()
         let timeout = deadline()
         defer { timeout.cancel() }
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in

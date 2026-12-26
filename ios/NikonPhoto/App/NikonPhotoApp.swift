@@ -27,7 +27,7 @@ import ImageCore
             #if DEBUG && targetEnvironment(simulator)
             let args = ProcessInfo.processInfo.arguments
             if args.contains("show-camera") || args.contains("show-import") || args.contains("show-review") { tab = 1 }
-            if args.contains("show-recipes") { tab = 2 }
+            if args.contains("show-cloud") || args.contains("show-recipes") { tab = 2 }
             if ["studio", "export", "templates", "text", "icons"].contains(where: { args.contains("show-"+$0) }) {
                 try await sample()
             }

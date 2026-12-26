@@ -2,6 +2,19 @@ import XCTest
 
 final class LaunchTests: XCTestCase {
     @MainActor
+    func testOfficialAndFileFlowsRemainSeparate() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "show-cloud"]
+        app.launch()
+        XCTAssertTrue(app.links["cloud.official"].waitForExistence(timeout: 12) ||
+                      app.descendants(matching: .any)["cloud.official"].exists)
+        app.segmentedControls.buttons["优化校准文件"].tap()
+        XCTAssertTrue(app.buttons["control.import"].waitForExistence(timeout: 6))
+        XCTAssertFalse(app.descendants(matching: .any)["cloud.official"].exists)
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+    }
+
+    @MainActor
     func testCameraAddressRequiredAndNoAutomaticPermissionPrompt() {
         let app = XCUIApplication()
         app.launchArguments = ["show-camera"]
