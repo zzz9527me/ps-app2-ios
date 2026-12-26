@@ -74,7 +74,7 @@ extension Artwork {
             line(0,0,size*0.8,0,"FFF7D6",0.16,0.72)
         }
     }
-    private func petals(_ x: CGFloat, _ y: CGFloat, _ r: CGFloat, _ hex: String, count: Int) {
+    private func petals(_ x: CGFloat, _ y: CGFloat, _ r: CGFloat, _ hex: String, _ count: Int) {
         for k in 0..<count {
             place(x,y,angle: CGFloat(k)*2 * .pi/CGFloat(count)) {
                 c.setFillColor(color(hex))
