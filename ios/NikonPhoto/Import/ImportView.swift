@@ -57,7 +57,6 @@ struct ImportView: View {
     @State private var work: Task<Void, Never>?
     @State private var error: String?
     @State private var confirm = false
-    @State private var explain = false
     private var running: Bool { work != nil }
     private var successes: Int { jobs.filter { $0.shot != nil }.count }
 
@@ -75,25 +74,8 @@ struct ImportView: View {
                     }
                 }.buttonStyle(.plain).disabled(running)
                 if !jobs.isEmpty { results }
-                VStack(alignment: .leading, spacing: 12) {
-                    SectionTitle("保存位置")
-                    Toggle(isOn: $album) {
-                        Text("同时保存到系统相册").font(.body.weight(.medium))
-                    }.tint(.gold).disabled(running)
-                    Text("默认仅存入 App。相册中选取的照片不会重复写入相册。")
-                        .font(.footnote).lineSpacing(4).foregroundStyle(.secondary)
-                }.padding(18).background(Color.panel, in: RoundedRectangle(cornerRadius: 20))
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack(spacing: 12) {
-                        Image(systemName: "camera").font(.title2).foregroundStyle(.secondary)
-                        Text("Z50II 无线直连").font(.headline)
-                        Spacer()
-                        Text("暂未开放").font(.caption).foregroundStyle(.secondary)
-                    }
-                    Text("将 SD 卡插入连接 iPhone 的读卡器，在“文件”中打开存储卡的 DCIM 文件夹，选择照片。")
-                        .font(.subheadline).foregroundStyle(.secondary).lineSpacing(4)
-                    Text("JPEG   /   HEIF   /   PNG").font(.system(.caption, design: .monospaced)).foregroundStyle(.gold)
-                }.padding(.horizontal, 4)
+                settings
+
             }.page()
         }.background(Color.night.ignoresSafeArea())
         .onChange(of: selected) { _, items in
@@ -114,6 +96,27 @@ struct ImportView: View {
             Button("取消", role: .cancel) { jobs = [] }
         } message: { Text("按文件内容去重，保留原文件。") }
         .message($error)
+    }
+    @ViewBuilder private var settings: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SectionTitle("保存位置")
+            Toggle(isOn: $album) {
+                Text("同时保存到系统相册").font(.body.weight(.medium))
+            }.tint(Color.gold).disabled(running)
+            Text("默认仅存入 App。相册中选取的照片不会重复写入相册。")
+                .font(.footnote).lineSpacing(4).foregroundStyle(.secondary)
+        }.padding(18).background(Color.panel, in: RoundedRectangle(cornerRadius: 20))
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                Image(systemName: "camera").font(.title2).foregroundStyle(.secondary)
+                Text("Z50II 无线直连").font(.headline)
+                Spacer()
+                Text("暂未开放").font(.caption).foregroundStyle(.secondary)
+            }
+            Text("将 SD 卡插入连接 iPhone 的读卡器，在“文件”中打开存储卡的 DCIM 文件夹，选择照片。")
+                .font(.subheadline).foregroundStyle(.secondary).lineSpacing(4)
+            Text("JPEG   /   HEIF   /   PNG").font(.system(.caption, design: .monospaced)).foregroundStyle(Color.gold)
+        }.padding(.horizontal, 4)
     }
     private var results: some View {
         VStack(spacing: 12) {

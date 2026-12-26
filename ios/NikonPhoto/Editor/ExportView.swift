@@ -1,88 +1,185 @@
 import SwiftUI
-import Photos
-import UIKit
 import ImageCore
 
-struct OutputOptions {
+struct OutputOptions: Sendable, Equatable {
     var jpeg = true
     var quality = 92
-    var width = 2400
+    var width: Int
     var exif = false
-    var background = "FFFFFF"
+    var keepAlpha = true
+    var color = "FFFFFF"
+    var background: String? { jpeg || !keepAlpha ? color : nil }
 }
 struct ExportView: View {
     let draft: Draft
     @Environment(\.dismiss) private var dismiss
-    @State private var options = OutputOptions()
+    @State private var options: OutputOptions
+    @State private var preview: CGImage?
     @State private var working = false
     @State private var done: URL?
     @State private var error: String?
-    @State private var saveAlbum = false
     @State private var copied = false
+    @State private var share = false
+    @State private var shareResult: String?
+    @State private var generating: Task<Void,Never>?
+    @State private var widthText: String
+    @FocusState private var entering: Bool
+    init(draft: Draft) {
+        self.draft = draft
+        let rect = draft.layout.canvas
+        let limit = min(1, sqrt(64_900_000 / (rect.width * rect.height)), 65535/max(rect.width,rect.height))
+        let width = max(1, Int(rect.width * limit))
+        _options = State(initialValue: OutputOptions(width: width))
+        _widthText = State(initialValue: String(width))
+    }
+    private var height: Int { draft.layout.height(for: options.width) }
+    private var maxWidth: Int { Int(draft.layout.canvas.width) }
+    private var valid: Bool {
+        options.width > 0 && options.width <= maxWidth && options.width <= 65535 &&
+        height <= 65535 && options.width * height <= 65_000_000
+    }
+    private var summary: String {
+        let format = options.jpeg ? "JPEG  \(options.quality)%" : "PNG  无损"
+        return "\(format)   ·   \(options.width) × \(height) px"
+    }
     var body: some View {
         NavigationStack {
-            List {
-                Section("输出格式") {
-                    Picker("格式", selection: $options.jpeg) {
-                        Text("JPEG").tag(true); Text("PNG").tag(false)
-                    }.pickerStyle(.segmented)
-                    if options.jpeg {
-                        HStack { Text("质量"); Slider(value: Binding(get: { Double(options.quality) }, set: { options.quality = Int($0.rounded()) }), in: 1...100, step: 1); Text("\(options.quality)").monospacedDigit() }
-                    } else {
-                        Toggle("保留透明背景", isOn: Binding(get: { options.background.isEmpty }, set: { options.background = $0 ? "" : "FFFFFF" }))
-                        if !options.background.isEmpty { ColorPicker("合成底色", selection: Binding(get: { Color(hex: options.background) }, set: { options.background = $0.rgb }), supportsOpacity: false) }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    ZStack {
+                        Checkerboard()
+                        if let preview {
+                            Image(decorative: preview, scale: 1).resizable().scaledToFit()
+                        } else { ProgressView() }
+                    }.aspectRatio(draft.layout.canvas.width/draft.layout.canvas.height, contentMode: .fit)
+                        .frame(maxWidth: .infinity, maxHeight: 300)
+                    if let done { result(done) }
+                    else { controls.disabled(working) }
+                }.page()
+            }.scrollDismissesKeyboard(.interactively)
+            .background(Color.night.ignoresSafeArea())
+            .navigationTitle(done == nil ? "导出成片" : "已生成成片").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(done == nil ? "取消" : "完成") { generating?.cancel(); dismiss() }.disabled(working)
+                }
+                ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("完成") { entering = false } }
+            }
+            .safeAreaInset(edge: .bottom) {
+                if done == nil {
+                    VStack(spacing: 6) {
+                        Text(valid ? summary : "尺寸无效，请减小宽度").font(.footnote.monospacedDigit())
+                        Button { generate() } label: {
+                            if working { ProgressView().tint(.black) }
+                            else { Text("确认生成") }
+                        }.buttonStyle(Primary()).disabled(working || !valid || preview == nil)
+                            .accessibilityIdentifier("generate.frame")
+                        if generating != nil { Button("停止生成") { generating?.cancel() } }
+                    }.padding(.horizontal, 20).padding(.vertical, 10).background(.regularMaterial)
+                }
+            }
+            .task(id: options.background) {
+                guard done == nil else { return }
+                preview = nil
+                do {
+                    let image = try await draft.painter.draw(draft.frame, background: options.background).image
+                    if !Task.isCancelled { preview = image }
+                } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+            }
+            .interactiveDismissDisabled(working)
+            .message($error)
+        }
+    }
+    private var controls: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Picker("格式", selection: $options.jpeg) {
+                Text("JPEG").tag(true); Text("PNG · 无损").tag(false)
+            }.pickerStyle(.segmented)
+            if options.jpeg {
+                Adjustment(title: "质量", value: Binding(get: { Double(options.quality) }, set: { options.quality = Int($0.rounded()) }),
+                    range: 1...100, step: 1, onEdit: { _ in })
+            } else { Toggle("保留透明背景", isOn: $options.keepAlpha) }
+            if options.background != nil {
+                HStack {
+                    Text("透明区域底色")
+                    Spacer()
+                    Text("#"+options.color).font(.caption.monospaced()).foregroundStyle(.secondary)
+                    ColorPicker("合成底色", selection: Binding(get: { Color(hex: options.color) },
+                        set: { options.color = $0.rgb }), supportsOpacity: false).labelsHidden()
+                }
+            }
+            Divider()
+            HStack {
+                Text("宽度")
+                TextField("像素", text: $widthText).keyboardType(.numberPad).focused($entering)
+                    .multilineTextAlignment(.trailing).textFieldStyle(.roundedBorder).frame(width: 100)
+                    .onChange(of: widthText) { _, text in
+                        let n = Int(text) ?? 0
+                        options.width = (1...131070).contains(n) ? n : 0
+                    }
+                Text("× \(height) px").monospacedDigit().foregroundStyle(.secondary)
+                Spacer()
+                Menu("比例") {
+                    ForEach([100,75,50,25],id: \.self) { p in
+                        Button("\(p)%") { widthText = String(max(1,maxWidth*p/100)) }
                     }
                 }
-                Section("输出尺寸") {
-                    HStack { Text("宽度"); Spacer(); TextField("像素", value: $options.width, format: .number).keyboardType(.numberPad).multilineTextAlignment(.trailing) }
-                    Text("按原相框比例计算高度。最大 65 MP。").font(.caption).foregroundStyle(.secondary)
-                }
-                Section("拍摄信息") {
-                    Toggle("保留可公开拍摄信息", isOn: $options.exif)
-                    Text(options.exif ? "复制相机、镜头、曝光和日期，不复制 GPS。" : "不复制原片的可选拍摄信息，方向和尺寸仍会正确写入。")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                if let image = done {
-                    Section {
-                        ShareLink(item: image) { Label("分享成片", systemImage: "square.and.arrow.up") }
-                        Button("存入系统照片库") {
-                            Task {
-                                do {
-                                    let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
-                                    guard status == .authorized || status == .limited else { throw StudioError("请在设置中允许添加照片。") }
-                                    try await PHPhotoLibrary.shared().performChanges {
-                                        let req = PHAssetCreationRequest.forAsset()
-                                        let opt = PHAssetResourceCreationOptions(); opt.shouldMoveFile = false
-                                        req.addResource(with: .photo, fileURL: image, options: opt)
-                                    }
-                                    copied = true
-                                } catch { error = error.localizedDescription }
-                            }
-                        }
-                        if copied { Label("已添加到系统照片库", systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
-                    } header: { Text("导出完成") }
-                }
-                if let preview = draft.preview {
-                    Section("最终预览") { Image(decorative: preview.image, scale: 1).resizable().aspectRatio(contentMode: .fit).frame(maxHeight: 260).tile(8) }
-                }
             }
-            .navigationTitle("导出成片").navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(working ? "生成中…" : "生成成片") { generate() }.disabled(working)
+            Text("整幅宽度上限 \(maxWidth) px，成片最多 6500 万像素。导出为 SDR。")
+                .font(.caption).foregroundStyle(.secondary)
+            Toggle("保留拍摄信息", isOn: $options.exif)
+            Text(options.exif ? "按原片及格式可用情况保留机型、镜头、焦距、光圈、快门、ISO 和拍摄日期。始终省略位置和设备序列号。" :
+                    "不复制原片拍摄信息及位置信息。")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+    private func result(_ url: URL) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(summary).font(.headline.monospacedDigit())
+            Text(copied ? "已存入系统相册" : "成片已生成，请保存到相册或通过分享存到文件。")
+                .foregroundStyle(.secondary).font(.subheadline)
+            Button {
+                working = true
+                Task {
+                    defer { working = false }
+                    do { try await Album.add(url); copied = true }
+                    catch { self.error = error.localizedDescription }
                 }
-            }
-            .message($error)
-            .onAppear { options.width = min(2400, Int(draft.layout.canvas.width)) }
+            } label: { Label(copied ? "已保存" : "存入系统相册", systemImage: copied ? "checkmark" : "square.and.arrow.down") }
+                .buttonStyle(Primary()).disabled(working || copied).accessibilityIdentifier("save.album")
+            Button { share = true } label: { Label("分享或存储到文件", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity, minHeight: 46) }
+                .sheet(isPresented: $share) {
+                    SystemShare(url: url) { message in shareResult = message; share = false }
+                }
+            if let shareResult { Text(shareResult).foregroundStyle(.secondary).font(.footnote) }
         }
     }
     private func generate() {
-        working = true; done = nil
-        Task {
-            defer { working = false }
-            do { done = try await draft.painter.export(draft.frame, options: options) }
-            catch { error = error.localizedDescription }
+        entering = false
+        working = true
+        generating = Task {
+            defer { working = false; generating = nil }
+            do {
+                let url = try await draft.painter.export(draft.frame, options: options)
+                try Task.checkCancellation()
+                let decoded = try await Task.detached { try Studio.decode(url, limit: 1600) }.value
+                try Task.checkCancellation()
+                preview = decoded
+                done = url
+            } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
         }
     }
+}
+private struct SystemShare: UIViewControllerRepresentable {
+    let url: URL
+    let complete: @MainActor (String) -> Void
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        let view = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        view.completionWithItemsHandler = { _, success, _, error in
+            let message = error?.localizedDescription ?? (success ? "分享操作完成" : "已取消分享")
+            Task { @MainActor in complete(message) }
+        }
+        return view
+    }
+    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
 }

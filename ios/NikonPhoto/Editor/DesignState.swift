@@ -60,7 +60,7 @@ actor Painter {
     var error: String?
     var editing = false
     var dirty: Bool { frame != baseline || (project == nil && frame != .bare) }
-    var layout: Layout { frame.layout(shot.info.width, shot.info.height) }
+    var layout: PhotoDomain.Layout { frame.layout(shot.info.width, shot.info.height) }
     var mark: Mark? { frame.layers.first { $0.id == selected } }
     var ready: Bool { rendered == frame && preview?.conflicts.isEmpty == true }
     init(_ session: Session) {
