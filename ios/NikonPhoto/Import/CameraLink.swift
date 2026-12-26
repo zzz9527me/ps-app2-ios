@@ -15,7 +15,6 @@ final class WiFiPipe: CameraPipe {
         let parameters = NWParameters.tcp
         parameters.requiredInterfaceType = .wifi
         link = NWConnection(host: NWEndpoint.Host(address), port: 15740, using: parameters)
-
     }
 
     private let started = OSAllocatedUnfairLock(initialState: false)
@@ -43,10 +42,12 @@ final class WiFiPipe: CameraPipe {
             })
         }
     }
-    func read(_ count: Int) async throws -> Data {
+    func waitForEventHeader() async throws -> Data { try await receive(8, idle: true) }
+    func read(_ count: Int) async throws -> Data { try await receive(count, idle: false) }
+    private func receive(_ count: Int, idle: Bool) async throws -> Data {
         guard count > 0 else { return Data() }
-        let timeout = deadline()
-        defer { timeout.cancel() }
+        let timeout = idle ? nil : deadline()
+        defer { timeout?.cancel() }
         return try await withCheckedThrowingContinuation { continuation in
             link.receive(minimumIncompleteLength: count, maximumLength: count) { data, _, _, error in
                 guard error == nil, let data, data.count == count else {
@@ -76,7 +77,7 @@ final class WiFiPipe: CameraPipe {
     func stop() {
         searching = false
         timeout?.cancel()
-        central?.stopScan()
+        if central?.state == .poweredOn { central?.stopScan() }
         message = names.isEmpty ? "未发现广播。也可以直接加入相机 Wi-Fi。" : "蓝牙广播仅用于辨认附近机身，不代表已配对。"
     }
     func centralManagerDidUpdateState(_ central: CBCentralManager) {

@@ -46,7 +46,7 @@ private func camera(_ model: String) -> Data {
         input += reply(4, card) + reply(5, info) + reply(6, pixels)
         input += reply(7, changed ? info + Data([1]) : info)
         let pipe = Replay(input)
-        let event = Replay(PTP.packet(4))
+        let event = Replay(PTP.packet(4) + PTP.packet(13) + PTP.packet(8,Data([5,64,0,0,0,0,1,0,1,0])))
         let session = CameraSession(command: pipe, events: event)
         let device = try await session.connect(id: UUID())
         #expect(device.suffix == "5678")
@@ -64,6 +64,9 @@ private func camera(_ model: String) -> Data {
             #expect(try Data(contentsOf: file) == pixels)
         }
         #expect(await event.commands.first == PTP.packet(3, PTP.le(UInt32(51))))
+        await #expect(throws: CameraError.self) { try await session.monitorStorage() }
+        #expect(await event.commands.last == PTP.packet(14))
+        await #expect(throws: CameraError.self) { try await session.next() }
     }
     #expect(throws: CameraError.self) { try PTPDevice(camera("Z50")) }
 }

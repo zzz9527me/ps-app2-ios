@@ -75,6 +75,17 @@ public enum Studio {
             exposure: values.joined(separator:"   "), date: exif[kCGImagePropertyExifDateTimeOriginal] as? String ?? "")
     }
 
+    /// A camera preview is never a source for export or the local asset index.
+    public static func cameraThumbnail(_ bytes: Data) -> CGImage? {
+        guard bytes.count <= 2_097_152, let source = CGImageSourceCreateWithData(bytes as CFData, nil),
+              CGImageSourceGetType(source) as String? == "public.jpeg",
+              CGImageSourceGetStatus(source) == .statusComplete else { return nil }
+        let options: [CFString:Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 384,
+            kCGImageSourceShouldCacheImmediately: true]
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+    }
+
     public static func decode(_ url: URL, limit: Int, rawExposure: Double = 0) throws -> CGImage {
         let src = try source(url)
         if let id = CGImageSourceGetType(src) as String?, UTType(id)?.conforms(to: .rawImage) == true {

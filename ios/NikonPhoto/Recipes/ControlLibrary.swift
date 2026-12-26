@@ -36,11 +36,11 @@ private final class DirectFileOnly: NSObject, URLSessionTaskDelegate {
 }
 
 enum ControlDownload {
-    static func get(_ url: URL) async throws -> SavedControl {
+    static func get(_ url: URL, configuration: URLSessionConfiguration = .ephemeral) async throws -> SavedControl {
         guard let url = ControlFile.downloadURL(url.absoluteString), let host = url.host else {
             throw StudioError("请选择来自尼康网站的 HTTPS 文件直链。")
         }
-        let config = URLSessionConfiguration.ephemeral
+        let config = configuration
         config.httpShouldSetCookies = false
         config.urlCredentialStorage = nil
         config.requestCachePolicy = .reloadIgnoringLocalCacheData

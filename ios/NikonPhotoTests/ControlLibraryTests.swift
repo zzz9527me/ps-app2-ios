@@ -3,14 +3,22 @@ import XCTest
 import PhotoDomain
 @testable import NikonPhoto
 
-@MainActor final class ControlLibraryTests: XCTestCase {
-    func testIndependentFileRoundTripAndCardDoesNotOverwrite() async throws {
-        let vault = try await Vault.open()
-        let fm = FileManager.default
-        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        defer { try? fm.removeItem(at: root) }
-        try fm.createDirectory(at: root, withIntermediateDirectories: true)
-        let file = root.appendingPathComponent("trial.NP3")
+private final class ControlResponse: URLProtocol, @unchecked Sendable {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+    override func startLoading() {
+        guard let url = request.url else { return }
+        let name = url.deletingPathExtension().lastPathComponent
+        let data = ControlResponse.payload()
+        let response = HTTPURLResponse(url: url, statusCode: name == "redirect" ? 302 : 200, httpVersion: nil,
+            headerFields: ["Content-Type":name == "login" ? "text/html" : "application/octet-stream",
+                           "Content-Length":String(data.count + (name == "incomplete" ? 9 : 0))])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: data)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    static func payload() -> Data {
         func be(_ value: Int) -> Data { withUnsafeBytes(of: UInt32(value).bigEndian) { Data($0) } }
         var bytes = Data([78,67,80,0]) + be(256) + be(4) + Data("0310".utf8)
         for id in 2...32 {
@@ -20,6 +28,34 @@ import PhotoDomain
             bytes.append(body)
         }
         bytes.append(be(0))
+        return bytes
+    }
+}
+
+@MainActor final class ControlLibraryTests: XCTestCase {
+    func testDownloadAcceptsOnlyCompletePinnedOriginAndValidContent() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [ControlResponse.self]
+        let good = ControlFile.global.appendingPathComponent("test.NP3")
+        let value = try await ControlDownload.get(good, configuration: config)
+        XCTAssertEqual(value.bytes, ControlResponse.payload())
+        XCTAssertEqual(value.origin, good.host)
+        for path in ["login.NP3","redirect.NP3","incomplete.NP3"] {
+            do {
+                _ = try await ControlDownload.get(ControlFile.global.appendingPathComponent(path), configuration: config)
+                XCTFail("Bad response accepted")
+            } catch {}
+        }
+    }
+
+    func testIndependentFileRoundTripAndCardDoesNotOverwrite() async throws {
+        let vault = try await Vault.open()
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? fm.removeItem(at: root) }
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        let file = root.appendingPathComponent("trial.NP3")
+        let bytes = ControlResponse.payload()
         try bytes.write(to: file)
         let imported = try await vault.localControl(file)
         try await vault.addControl(imported)

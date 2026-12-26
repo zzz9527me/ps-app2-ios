@@ -85,7 +85,7 @@ struct CloudView: View {
             SectionTitle("在 Z50II 上使用")
             step("1", "关联相机", "让手机和相机分别接入互联网。在机身网络菜单选择尼康云创，按提示使用尼康账号关联。")
             step("2", "选择官方配方", "在尼康云创中查看样片，选择配方并将对应的优化校准添加到相机。")
-            step("3", "机身下载并选用", "保持机身连接云服务，按机身提示下载。在优化校准列表核对名称并试拍。")
+            step("3", "机身下载并选用", "保持机身联网并按提示下载。到“设定优化校准”中查看 Imaging Recipe（旧固件为“云优化校准”），核对名称后试拍。")
             Text("登录、下载与机身同步由尼康完成。本 App 不接收账号密码，也不将访问网页记为下载或写入成功。")
                 .font(.footnote).foregroundStyle(.secondary)
         }
@@ -140,7 +140,7 @@ struct CloudView: View {
             if controls.isEmpty { Text("没有匹配的文件") }
             ForEach(controls) { file in card(file) }
         }
-        Text("导出时选择包含 DCIM 的存储卡根目录。将新建 NIKON/CUSTOMPC 下的空闲编号文件。插回相机后，进入“管理优化校准”中的载入选项，选择空位并确认。具体支持情况以机身为准。")
+        Text("导出时选择包含 DCIM 的存储卡根目录。将新建 NIKON/CUSTOMPC 下的空闲编号文件。插回相机后，选择“管理优化校准 → 载入/保存 → 复制到照相机”，选择空位并确认。具体支持情况以机身为准。")
             .font(.footnote).foregroundStyle(.secondary).lineSpacing(3)
     }
 

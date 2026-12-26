@@ -8,7 +8,9 @@ import ImageCore
     var device: PTPDevice?
     var selected = Set<UInt32>()
     var photos = [PTPPhoto]()
-    var thumbs = [UInt32:Data]()
+    var thumbs = [UInt32:CGImage]()
+    private var currentFile: UInt32?
+    private var monitor: Task<Void,Never>?
     var available: Int?
     var loaded = 0
     var status = ""
@@ -21,6 +23,9 @@ import ImageCore
     var importing = false
 
     func disconnect(_ message: String = "") {
+        monitor?.cancel()
+        monitor = nil
+        currentFile = nil
         session?.cancel()
         session = nil
         job?.cancel()
@@ -59,6 +64,14 @@ import ImageCore
             let found = try await camera.connect(id: id)
             try Task.checkCancellation()
             self.device = found
+            self.monitor = Task { [weak self] in
+                do { try await camera.monitorStorage() }
+                catch {
+                    guard !Task.isCancelled, let self, self.session === camera else { return }
+                    self.problem = error.localizedDescription
+                    self.disconnect()
+                }
+            }
         }
     }
     func loadPage() {
@@ -81,7 +94,14 @@ import ImageCore
                     do {
                         let bytes = try await camera.thumbnail(photo)
                         try Task.checkCancellation()
-                        if bytes.count <= 512_000 && self.thumbs.count < 96 { self.thumbs[photo.id] = bytes }
+                        let preview = await Task.detached(priority: .utility) { Studio.cameraThumbnail(bytes) }.value
+                        try Task.checkCancellation()
+                        if let preview {
+                            if self.thumbs.count >= 96, let old = self.photos.first(where: { self.thumbs[$0.id] != nil }) {
+                                self.thumbs.removeValue(forKey: old.id)
+                            }
+                            self.thumbs[photo.id] = preview
+                        }
                     } catch {
                         // A camera may not offer a preview for every format.
                         guard error is CameraResponse else { throw error }
@@ -104,6 +124,7 @@ import ImageCore
             for (index, photo) in batch.enumerated() {
                 try Task.checkCancellation()
                 self.status = "\(index+1) / \(batch.count)  ·  \(photo.name)"
+                self.currentFile = photo.id
                 self.transferred = 0
                 let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
                 defer { try? FileManager.default.removeItem(at: temp) }
@@ -115,7 +136,7 @@ import ImageCore
                     }
                     try await camera.fetch(photo, to: temp) { amount in
                         Task { @MainActor in
-                            if self.session === camera && self.importing { self.transferred = amount }
+                            if self.session === camera && self.importing && self.currentFile == photo.id { self.transferred = max(self.transferred, amount) }
                         }
                     }
                     received = true
@@ -196,39 +217,39 @@ struct CameraView: View {
         }.interactiveDismissDisabled(browser.busy)
     }
     private var content: some View {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    if let device = browser.device { connected(device) }
-                    else { setup }
-                    if !browser.status.isEmpty {
-                        HStack {
-                            if browser.busy { ProgressView() }
-                            Text(browser.status)
-                        }.font(.subheadline)
-                        if browser.importing { Text(ByteCountFormatter.string(fromByteCount: Int64(browser.transferred), countStyle: .file)).monospacedDigit() }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                if let device = browser.device { connected(device) }
+                else { setup }
+                if !browser.status.isEmpty {
+                    HStack {
+                        if browser.busy { ProgressView() }
+                        Text(browser.status)
+                    }.font(.subheadline)
+                    if browser.importing { Text(ByteCountFormatter.string(fromByteCount: Int64(browser.transferred), countStyle: .file)).monospacedDigit() }
+                }
+                if let reason = browser.problem {
+                    Label(reason, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                }
+                if !browser.summaries.isEmpty {
+                    SectionTitle("本次入库", browser.summaries.filter { $0.shotID != nil }.count)
+                    ForEach(browser.summaries) { entry in
+                        LabeledContent(entry.name, value: entry.result).font(.footnote)
                     }
-                    if let reason = browser.problem {
-                        Label(reason, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
-                    }
-                    if !browser.summaries.isEmpty {
-                        SectionTitle("本次入库", browser.summaries.filter { $0.shotID != nil }.count)
-                        ForEach(browser.summaries) { entry in
-                            LabeledContent(entry.name, value: entry.result).font(.footnote)
-                        }
-                    }
-                }.page().padding(.top, 10)
-            }
-            .background(Color.night.ignoresSafeArea())
+                }
+            }.page().padding(.top, 10)
+        }
+        .background(Color.night.ignoresSafeArea())
     }
     private func showPreview(_ photo: PTPPhoto) -> some View {
-                VStack {
-                    if let data = browser.thumbs[photo.id], let image = UIImage(data: data) {
-                        Image(uiImage: image).resizable().scaledToFit()
-                    }
-                    Text(photo.name).font(.headline)
-                    Text("机身缩略图  ·  \(photo.width) × \(photo.height) px 原片").font(.footnote)
-                    Button("完成") { preview = nil }.padding()
-                }.padding()
+        VStack {
+            if let image = browser.thumbs[photo.id] {
+                Image(decorative: image, scale: 1).resizable().scaledToFit()
+            }
+            Text(photo.name).font(.headline)
+            Text("机身缩略图  ·  \(photo.width) × \(photo.height) px 原片").font(.footnote)
+            Button("完成") { preview = nil }.padding()
+        }.padding()
     }
 
     private func phaseChanged(_ previous: ScenePhase, _ current: ScenePhase) {
@@ -243,7 +264,7 @@ struct CameraView: View {
     private var setup: some View {
         VStack(alignment: .leading, spacing: 18) {
             Label("只读验证  ·  PTP/IP", systemImage: "camera.fill").foregroundStyle(Color.gold).font(.headline)
-            Text("在机身的网络菜单里开启 Wi-Fi 连接（AP 模式），再到 iPhone 设置中加入相机显示的网络。")
+            Text("在机身选择“网络 → 连接至智能设备 → Wi-Fi 连接（AP mode）”，再到 iPhone 设置中加入相机显示的网络。")
             Text("从 Wi-Fi 详情查看“路由器”，核对它是自己的相机后输入该地址。若没有地址，请查看机身网络信息。")
             TextField("相机 IPv4 地址", text: $address)
                 .keyboardType(.numbersAndPunctuation).textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -295,8 +316,8 @@ struct CameraView: View {
         return VStack(alignment: .leading) {
             ZStack(alignment: .topTrailing) {
                 Color.panel.aspectRatio(1,contentMode: .fit).overlay {
-                    if let data = browser.thumbs[item.id], let image = UIImage(data: data) {
-                        Image(uiImage: image).resizable().scaledToFit()
+                    if let image = browser.thumbs[item.id] {
+                        Image(decorative: image, scale: 1).resizable().scaledToFit()
                     } else { Text(item.format).font(.caption.bold()) }
                 }.tile(12)
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle").foregroundStyle(selected ? Color.gold : .white)

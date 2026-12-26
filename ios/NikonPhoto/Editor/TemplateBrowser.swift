@@ -83,6 +83,7 @@ struct TemplateBrowser: View {
             Button("更新") {
                 guard var item = target, draft.ready else { return }
                 item.frame = draft.frame
+                item.frame.rawExposure = nil
                 item.updated = Date()
                 item.ratio = Double(draft.shot.info.width)/Double(draft.shot.info.height)
                 perform { vault in

@@ -4,7 +4,12 @@ public protocol CameraPipe: Sendable {
     func write(_ data: Data) async throws
     /// Exactly count bytes or an error. No implementation is allowed to return a short read.
     func read(_ count: Int) async throws -> Data
+    func waitForEventHeader() async throws -> Data
     func cancel()
+}
+
+public extension CameraPipe {
+    func waitForEventHeader() async throws -> Data { try await read(8) }
 }
 
 private extension CameraPipe {
@@ -58,6 +63,29 @@ public actor CameraSession {
         } catch { cancel(); throw error }
     }
 
+    /// Keep the event channel alive while the photographer chooses files.
+    /// A card change or a lost event channel invalidates the entire selection.
+    public func monitorStorage() async throws {
+        guard connected else { throw CameraError() }
+        defer { connected = false; cancel() }
+        while !Task.isCancelled {
+            var header = PTPReader(try await events.waitForEventHeader())
+            let length = try header.take(UInt32.self)
+            let type = try header.take(UInt32.self)
+            if type == 13 && length == 8 {
+                try await events.write(PTP.packet(14))
+                continue
+            }
+            guard type == 8, (14...26).contains(length), (length - 14).isMultiple(of: 4) else { throw CameraError() }
+            var body = PTPReader(try await events.read(Int(length)-8))
+            switch try body.take(UInt16.self) {
+            case 0x4003,0x4004,0x4005,0x4007,0x4008,0x400B:
+                throw CameraError("机身、存储卡或文件已变化，请重新连接并选择照片。")
+            default: continue
+            }
+        }
+    }
+
     public func browse() async throws -> Int {
         try begin()
         defer { busy = false }
@@ -106,7 +134,7 @@ public actor CameraSession {
         defer { try? handle.close() }
         try await execute(.object, [item.id], limit: item.size, output: handle, progress: progress)
         try handle.synchronize()
-        guard try handle.offset() == UInt64(item.size), try await info(item.id) == item else {
+        guard try handle.offset() == UInt64(item.size), try await info(item.id) == item, connected else {
             throw CameraError("文件传输期间原片已变化，已丢弃临时副本。")
         }
         try Task.checkCancellation()

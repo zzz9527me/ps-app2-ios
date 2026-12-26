@@ -43,6 +43,12 @@ if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
     fetch_sample vanilla.NP3 "$controls/vanilla.NP3" 1199d1e5ca7a1d0b39273e70be05d590ce1ee9fb6378f12e73aa91320d064483
     fetch_sample tonecurve-noop.NP3 "$controls/tonecurve-noop.NP3" 0ac44780b31751d8f4265bfff988df4ed5320086f0c3a540948fdaf8b6982987
     swift test --package-path ios/Packages/PhotoCore --filter independentCameraSamples
+    # Include the same checked bytes only in the simulator's hosted test target.
+    for sample in lossless he-star he; do
+        if [[ -f "$NIKON_TRIAL_SAMPLES/$sample.NEF" ]]; then
+            cp "$NIKON_TRIAL_SAMPLES/$sample.NEF" "ios/NikonPhotoTests/$sample-sample.dat"
+        fi
+    done
 fi
 plutil -convert json -o "$RUNNER_TEMP/native.json" ios/NikonPhoto.xcodeproj/project.pbxproj
 swift package --package-path ios/Packages/PhotoCore describe --type json > "$RUNNER_TEMP/core.json"
