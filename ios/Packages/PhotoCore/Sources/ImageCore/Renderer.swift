@@ -1,0 +1,137 @@
+#if canImport(CoreImage)
+import CoreGraphics
+import CoreText
+import Foundation
+import PhotoDomain
+
+private func color(_ hex: String, alpha: Double = 1) -> CGColor {
+    let n = Int(hex, radix: 16) ?? 0
+    return CGColor(srgbRed: CGFloat(n >> 16)/255, green: CGFloat(n >> 8 & 255)/255,
+                   blue: CGFloat(n & 255)/255, alpha: alpha)
+}
+
+/// Layout uses full-size, top-left pixel coordinates. Preview and export only change the CTM.
+private struct Typeset {
+    var lines = [(CTLine, CGFloat, CGFloat)]()
+    var width: CGFloat = 0
+    var height: CGFloat = 0
+    init(_ mark: Mark, _ layout: Layout) {
+        let fontSize = max(1, layout.short * mark.size / 100)
+        var traits = CTFontSymbolicTraits()
+        if mark.bold { traits.insert(.traitBold) }
+        if mark.italic { traits.insert(.traitItalic) }
+        let base = CTFontCreateWithName(mark.font as CFString, fontSize, nil)
+        let font = CTFontCreateCopyWithSymbolicTraits(base, 0, nil, traits, traits) ?? base
+        let attrs: [NSAttributedString.Key: Any] = [
+            NSAttributedString.Key(kCTFontAttributeName as String): font,
+            NSAttributedString.Key(kCTForegroundColorAttributeName as String): color(mark.hex, alpha: mark.opacity),
+            NSAttributedString.Key(kCTKernAttributeName as String): mark.tracking * fontSize
+        ]
+        let box = max(1, layout.canvas.width * mark.width / 100)
+        for part in mark.body.components(separatedBy: "\n") {
+            let text = NSAttributedString(string: part.isEmpty ? " " : part, attributes: attrs)
+            let setter = CTTypesetterCreateWithAttributedString(text)
+            var start = 0
+            while start < text.length {
+                let length = mark.kind == .icon ? text.length : max(1, CTTypesetterSuggestLineBreak(setter, start, box))
+                let line = CTTypesetterCreateLine(setter, CFRange(location: start, length: length))
+                var up: CGFloat = 0, down: CGFloat = 0
+                let span = CGFloat(CTLineGetTypographicBounds(line, &up, &down, nil))
+                let ink = CTLineGetBoundsWithOptions(line, [.useGlyphPathBounds])
+                let l = ink.isNull ? 0 : min(0, ink.minX)
+                let r = ink.isNull ? span : max(span, ink.maxX)
+                if !ink.isNull { up = max(up, ink.maxY); down = max(down, -ink.minY) }
+                if !lines.isEmpty { height += mark.leading * fontSize }
+                lines.append((line, r-l, height+up))
+                width = max(width, r-l)
+                height += up + down
+                start += length
+            }
+        }
+    }
+    func draw(in ctx: CGContext, mark: Mark) {
+        ctx.scaleBy(x: 1, y: -1)
+        ctx.textMatrix = .identity
+        for (line, span, baseline) in lines {
+            let ink = CTLineGetBoundsWithOptions(line, [.useGlyphPathBounds])
+            let x = -width/2 + (width-span) * CGFloat(mark.alignment)/2 - (ink.isNull ? 0 : min(0, ink.minX))
+            ctx.textPosition = CGPoint(x: x, y: height/2 - baseline)
+            CTLineDraw(line, ctx)
+        }
+    }
+}
+
+extension Studio {
+    public static func bounds(_ mark: Mark, layout: Layout) -> CGRect {
+        let set = Typeset(mark, layout)
+        let center = layout.center(mark)
+        let box = CGRect(x: -set.width/2, y: -set.height/2, width: set.width, height: set.height)
+        return box.applying(CGAffineTransform(rotationAngle: mark.rotation * .pi / 180))
+            .offsetBy(dx: center.x, dy: center.y)
+    }
+
+    public static func issues(_ frame: Frame, layout: Layout) -> [UUID: String] {
+        var result = [UUID: String]()
+        for m in frame.layers {
+            let bounds = bounds(m, layout: layout)
+            if layout.band(m.side).isEmpty {
+                result[m.id] = "请启用\(m.side.name)边并增加厚度"
+            } else if m.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                result[m.id] = "请填写文字或删除空图层"
+            } else if !layout.canvas.contains(bounds) {
+                result[m.id] = "超出画布，请缩小或移动"
+            } else if m.kind == .icon && !layout.band(m.side).contains(bounds) {
+                result[m.id] = "图标须完整放在边框内"
+            } else if !m.approved && bounds.intersection(layout.photo).isEmpty == false {
+                result[m.id] = "文字覆盖照片，请调整或确认"
+            }
+        }
+        return result
+    }
+
+    public static func render(_ image: CGImage, layout: Layout, frame: Frame, width: Int,
+                              background: String? = nil) throws -> CGImage {
+        let height = layout.height(for: width)
+        let space: CGColorSpace
+        if let profile = image.colorSpace, profile.name == CGColorSpace.displayP3 {
+            space = profile
+        } else { space = CGColorSpace(name: CGColorSpace.sRGB)! }
+        guard width > 0, width <= 65535, height <= 65535, width * height <= 65_000_000,
+              let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue |
+                                  CGBitmapInfo.byteOrder32Big.rawValue) else {
+            throw StudioError("当前画布过大，请减小输出尺寸。")
+        }
+        ctx.translateBy(x: 0, y: CGFloat(height))
+        ctx.scaleBy(x: CGFloat(width)/layout.canvas.width, y: -CGFloat(height)/layout.canvas.height)
+        ctx.clear(layout.canvas)
+        if let background {
+            ctx.setFillColor(color(background))
+            ctx.fill(layout.canvas)
+        }
+        ctx.setShouldAntialias(false)
+        for side in EdgeSide.allCases where !frame[side].transparent {
+            ctx.setFillColor(color(frame[side].hex))
+            ctx.fill(layout.band(side))
+        }
+        ctx.interpolationQuality = .high
+        ctx.saveGState()
+        ctx.translateBy(x: layout.photo.minX, y: layout.photo.maxY)
+        ctx.scaleBy(x: 1, y: -1)
+        ctx.draw(image, in: CGRect(origin: .zero, size: layout.photo.size))
+        ctx.restoreGState()
+        ctx.setShouldAntialias(true)
+        for m in frame.layers {
+            try Task.checkCancellation()
+            let center = layout.center(m)
+            ctx.saveGState()
+            ctx.translateBy(x: center.x, y: center.y)
+            ctx.rotate(by: m.rotation * .pi / 180)
+            Typeset(m, layout).draw(in: ctx, mark: m)
+            ctx.restoreGState()
+        }
+        guard let result = ctx.makeImage() else { throw StudioError("内存不足，请尝试较小的尺寸。") }
+        return result
+    }
+}
+#endif

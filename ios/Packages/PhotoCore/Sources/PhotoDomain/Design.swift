@@ -1,0 +1,102 @@
+import Foundation
+
+public func validHex(_ input: String) -> String? {
+    var value = input.trimmingCharacters(in: .whitespacesAndNewlines)
+    if value.first == "#" { value.removeFirst() }
+    guard value.count == 6, value.allSatisfy(\.isHexDigit) else { return nil }
+    return value.uppercased()
+}
+
+public enum EdgeSide: Int, CaseIterable, Codable, Sendable {
+    case top, bottom, left, right
+    public var name: String { ["上", "下", "左", "右"][rawValue] }
+}
+public struct Band: Codable, Equatable, Sendable {
+    public var enabled = true
+    public var thickness: Int
+    public var hex = "FCFAF5"
+    public var transparent = false
+    func pixels(_ short: Int) -> Int {
+        enabled ? (short * thickness + 5000) / 10000 : 0
+    }
+}
+public struct Mark: Identifiable, Codable, Equatable, Sendable {
+    public enum Kind: String, Codable, Sendable { case text, icon }
+    public var id = UUID()
+    public var kind: Kind
+    public var body: String
+    public var side = EdgeSide.bottom
+    public var x = 50.0, y = 50.0, size = 4.0, width = 70.0
+    public var rotation = 0.0, opacity = 1.0, tracking = 0.0, leading = 0.15
+    public var font = "HelveticaNeue", hex = "191A1D"
+    public var bold = false, italic = false
+    public var alignment = 1
+    public var approved = false
+    public init(kind: Kind, body: String) { self.kind = kind; self.body = body }
+}
+public struct Frame: Codable, Equatable, Sendable {
+    public var linked = false
+    public var layers = [Mark]()
+    private var bands = [400, 1300, 400, 400].map { Band(thickness: $0) }
+    public init() {}
+    public static var bare: Frame {
+        var result = Frame()
+        for e in EdgeSide.allCases { result[e].enabled = false }
+        return result
+    }
+    public subscript(side: EdgeSide) -> Band {
+        get { bands[side.rawValue] }
+        set { bands[side.rawValue] = newValue }
+    }
+    public mutating func setThickness(_ amount: Int, on side: EdgeSide) {
+        for item in EdgeSide.allCases where linked || side == item {
+            self[item].thickness = min(5000, max(0, (amount + 5) / 10 * 10))
+        }
+    }
+    public func layout(_ width: Int, _ height: Int) -> Layout {
+        let short = min(width, height)
+        let t = self[.top].pixels(short), b = self[.bottom].pixels(short)
+        let l = self[.left].pixels(short), r = self[.right].pixels(short)
+        return Layout(canvas: CGRect(x: 0, y: 0, width: width+l+r, height: height+t+b),
+                      photo: CGRect(x: l, y: t, width: width, height: height))
+    }
+}
+public struct Layout: Sendable {
+    public let canvas, photo: CGRect
+    public var short: CGFloat { min(photo.width, photo.height) }
+    public func band(_ side: EdgeSide) -> CGRect {
+        switch side {
+        case .top: CGRect(x: 0, y: 0, width: canvas.width, height: photo.minY)
+        case .bottom: CGRect(x: 0, y: photo.maxY, width: canvas.width, height: canvas.height - photo.maxY)
+        case .left: CGRect(x: 0, y: photo.minY, width: photo.minX, height: photo.height)
+        case .right: CGRect(x: photo.maxX, y: photo.minY, width: canvas.width - photo.maxX, height: photo.height)
+        }
+    }
+    public func center(_ mark: Mark) -> CGPoint {
+        let rect = band(mark.side)
+        return CGPoint(x: rect.minX + rect.width * mark.x / 100, y: rect.minY + rect.height * mark.y / 100)
+    }
+    public func height(for width: Int) -> Int {
+        max(1, Int((canvas.height * CGFloat(width) / canvas.width).rounded()))
+    }
+}
+
+public struct Timeline<Value: Equatable & Sendable>: Sendable {
+    public private(set) var value: Value
+    private var past = [Value](), future = [Value]()
+    public var canUndo: Bool { !past.isEmpty }
+    public var canRedo: Bool { !future.isEmpty }
+    public init(_ value: Value) { self.value = value }
+    public mutating func commit(_ next: Value) {
+        guard next != value else { return }
+        past.append(value)
+        future.removeAll()
+        value = next
+    }
+    public mutating func undo() {
+        if let previous = past.popLast() { future.append(value); value = previous }
+    }
+    public mutating func redo() {
+        if let next = future.popLast() { past.append(value); value = next }
+    }
+}
