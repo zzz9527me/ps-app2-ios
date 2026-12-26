@@ -17,7 +17,7 @@ import PhotoDomain
     func be(_ value: Int) -> Data { withUnsafeBytes(of: UInt32(value).bigEndian) { Data($0) } }
     var bytes = Data([78,67,80,0]) + be(256) + be(4) + Data("0310".utf8)
     for id in 2...32 {
-        let body = id == 2 ? Data("TEST".utf8) + Data(repeating: 0,count: 16) : Data([1,2,3,4])
+        let body = id == 2 ? Data("TEST".utf8) + Data(repeating: 0,count: 16) : Data(repeating: 1, count: id == 31 ? 28 : id == 32 ? 20 : 2)
         bytes.append(be(id*256))
         bytes.append(be(body.count))
         bytes.append(body)

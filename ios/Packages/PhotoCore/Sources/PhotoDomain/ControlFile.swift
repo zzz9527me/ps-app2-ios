@@ -28,14 +28,28 @@ public struct ControlFile: Sendable {
         guard input.starts(with: [78,67,80,0]), integer(4) == 256, integer(8) == 4,
               input[12..<16] == Data("0310".utf8), integer(input.count-4) == 0 else { throw invalid }
         var cursor = 16
-        var tags = Set<Int>()
+        var expectedTag = 0x200
+        var hasCurve = false
         var title = ""
         while cursor < input.count-4 {
             guard cursor <= input.count-12 else { throw invalid }
             let tag = integer(cursor)
             let length = integer(cursor+4)
             cursor += 8
-            guard tag != 0, length <= input.count-4-cursor, tags.insert(tag).inserted else { throw invalid }
+            guard length <= input.count-4-cursor else { throw invalid }
+            if expectedTag <= 0x2000 {
+                let required = switch expectedTag {
+                case 0x200, 0x2000: 20
+                case 0x1f00: 28
+                default: 2
+                }
+                guard tag == expectedTag, length == required else { throw invalid }
+                expectedTag += 0x100
+            } else {
+                // A curve is an extra record with a different tag namespace.
+                guard tag == 2, !hasCurve, length == 578 else { throw invalid }
+                hasCurve = true
+            }
             if tag == 0x200 {
                 guard length == 20 else { throw invalid }
                 let raw = input[cursor..<cursor+length].prefix(while: { $0 != 0 })
@@ -44,8 +58,7 @@ public struct ControlFile: Sendable {
             }
             cursor += length
         }
-        guard !title.isEmpty, cursor == input.count-4,
-              (2...32).allSatisfy({ tags.contains($0*256) }) else { throw invalid }
+        guard !title.isEmpty, cursor == input.count-4, expectedTag == 0x2100 else { throw invalid }
         name = title
         bytes = input
     }
