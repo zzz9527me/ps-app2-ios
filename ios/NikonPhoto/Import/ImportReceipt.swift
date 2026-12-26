@@ -40,7 +40,7 @@ struct ImportHistory: View {
                                 Text("入库 \(receipt.stored) / \(receipt.items.count)" +
                                     (receipt.album ? "   ·   相册已存 \(receipt.copies)" : "   ·   仅存 App"))
                                     .font(.footnote).foregroundStyle(.secondary)
-                            }.padding(.vertical, 4)
+                            }.padding(.vertical, 4).accessibilityIdentifier("receipt.summary")
                         }
                     } header: { Text(receipt.date.formatted(date: .abbreviated, time: .standard)) }
                 }
@@ -110,6 +110,7 @@ struct ImportReview: View {
     @State private var chosen = Set<UUID>()
     @State private var sizes = [UUID: Int]()
     @State private var free: Int64?
+    @State private var checking = true
     private var files: Bool { jobs.first?.url != nil }
     private var included: [Job] { jobs.filter { chosen.contains($0.id) } }
     private var bytes: Int64 { included.reduce(0) { $0 + Int64(sizes[$1.id] ?? 0) } }
@@ -165,7 +166,8 @@ struct ImportReview: View {
                 Button("导入 \(chosen.count) 张照片") {
                     confirm(included, files && album)
                     dismiss()
-                }.buttonStyle(Primary()).disabled(insufficient || chosen.isEmpty).padding(16)
+                }.buttonStyle(Primary()).disabled(checking || insufficient || chosen.isEmpty)
+                    .accessibilityIdentifier("import.confirm").padding(16)
             }
         }
         .task {
@@ -184,6 +186,7 @@ struct ImportReview: View {
             }.value
             sizes = report.0
             free = report.1
+            checking = false
         }
     }
 }

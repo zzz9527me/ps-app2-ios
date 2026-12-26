@@ -51,20 +51,25 @@ struct Job: Identifiable {
     var done = false
     var copied = false
 }
+private struct ImportSelection: Identifiable {
+    let id = UUID()
+    let jobs: [Job]
+    let album: Bool
+}
+
 struct ImportView: View {
     @Environment(Library.self) private var library
     @State private var selected = [PhotosPickerItem]()
     @State private var files = false
     @State private var album = false
     @State private var jobs = [Job]()
-    @State private var pending = [Job]()
+    @State private var pending: ImportSelection?
     @State private var history = false
     @State private var batchID = UUID()
     @State private var started = Date()
     @State private var requestedCopy = false
     @State private var work: Task<Void, Never>?
     @State private var error: String?
-    @State private var confirm = false
     private var running: Bool { work != nil }
     private var successes: Int { jobs.filter { $0.shot != nil }.count }
 
@@ -73,7 +78,7 @@ struct ImportView: View {
             VStack(alignment: .leading, spacing: 22) {
                 Header(tag: "IMPORT", title: "导入照片") {
                     Button { history = true } label: { RoundIcon("clock.arrow.circlepath") }
-                        .disabled(running).accessibilityLabel("导入记录")
+                        .disabled(running).accessibilityLabel("导入记录").accessibilityIdentifier("import.history")
                 }
                 VStack(spacing: 12) {
                     PhotosPicker(selection: $selected, selectionBehavior: .ordered, matching: .images,
@@ -93,27 +98,29 @@ struct ImportView: View {
         .onAppear {
             if ProcessInfo.processInfo.arguments.contains("show-review"),
                let url = Bundle.main.url(forResource: "Alpenglow", withExtension: "jpg") {
-                pending = [Job(name: "暮色山湖.jpg", url: url)]
-                confirm = true
+                pending = ImportSelection(jobs: [Job(name: "暮色山湖.jpg", url: url)], album: false)
             }
         }
         #endif
         .onChange(of: selected) { _, items in
             guard !items.isEmpty else { return }
-            pending = items.enumerated().map { Job(name: "相册照片 \($0.offset+1)", item: $0.element) }
+            let list = items.enumerated().map { Job(name: "相册照片 \($0.offset+1)", item: $0.element) }
+            pending = ImportSelection(jobs: list, album: false)
             selected = []
-            confirm = true
         }
         .fileImporter(isPresented: $files, allowedContentTypes: [.jpeg, .heic, .heif, .png, UTType(filenameExtension: "hif") ?? .heif], allowsMultipleSelection: true) { result in
             do {
                 let urls = try result.get()
-                pending = urls.map { Job(name: $0.lastPathComponent, url: $0) }
-                confirm = !urls.isEmpty
-            } catch { self.error = error.localizedDescription }
+                guard !urls.isEmpty else { return }
+                let list = urls.map { Job(name: $0.lastPathComponent, url: $0) }
+                pending = ImportSelection(jobs: list, album: album)
+            } catch {
+                if (error as NSError).code != NSUserCancelledError { self.error = error.localizedDescription }
+            }
         }
         .sheet(isPresented: $history) { ImportHistory() }
-        .sheet(isPresented: $confirm, onDismiss: { pending = [] }) {
-            ImportReview(jobs: pending, initialAlbum: album) { list, copy in
+        .sheet(item: $pending) { batch in
+            ImportReview(jobs: batch.jobs, initialAlbum: batch.album) { list, copy in
                 jobs = list
                 batchID = UUID()
                 started = Date()
@@ -181,7 +188,7 @@ struct ImportView: View {
                 }
             }.frame(height: min(176, CGFloat(jobs.count) * 65))
             if !running && successes > 0 {
-                Button { jobs = []; library.tab = 0 } label: { Text("查看照片库") }.buttonStyle(Primary())
+                Button { jobs = []; library.tab = 0 } label: { Text("查看照片库") }.buttonStyle(Primary()).accessibilityIdentifier("import.done")
             }
         }.padding(16).background(Color.panel, in: RoundedRectangle(cornerRadius: 20))
     }

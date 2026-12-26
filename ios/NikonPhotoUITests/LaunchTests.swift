@@ -66,4 +66,21 @@ final class LaunchTests: XCTestCase {
         layers.tap()
         XCTAssertTrue(app.buttons.matching(identifier: "layer.row").element(boundBy: 1).waitForExistence(timeout: 6))
     }
+
+    @MainActor
+    func testTransferReviewReceivesSelectedFileAndCreatesReceipt() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "show-review"]
+        app.launch()
+        let submit = app.buttons["import.confirm"]
+        XCTAssertTrue(submit.waitForExistence(timeout: 12))
+        XCTAssertTrue(submit.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        XCTAssertTrue(app.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS %@", "暮色山湖.jpg")).firstMatch.exists)
+        submit.tap()
+        XCTAssertTrue(app.buttons["import.done"].waitForExistence(timeout: 10))
+        app.buttons["import.history"].tap()
+        XCTAssertTrue(app.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS %@", "入库 1 / 1")).firstMatch.waitForExistence(timeout: 8))
+    }
 }
