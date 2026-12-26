@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>NSBluetoothAlwaysUsageDescription</key>
+    <string>用于发现附近的尼康相机，并与你选择的相机配对。</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>用于通过相机 Wi-Fi 浏览存储卡，并将选中的照片导入此应用。</string>
+    <key>NSPhotoLibraryAddUsageDescription</key>
+    <string>仅在你选择保存到系统相册时，添加导入照片的副本或导出的作品。</string>
+</dict>
+</plist>

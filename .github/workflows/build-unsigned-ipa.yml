@@ -1,0 +1,29 @@
+name: Build unsigned iPhone IPA
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ipa:
+    runs-on: macos-26
+    timeout-minutes: 15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.5.app/Contents/Developer
+    steps:
+      - name: Check out the iOS project
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build Release for iPhone and validate the bundle
+        run: bash ios/Scripts/build-unsigned-ipa.sh "$RUNNER_TEMP/iphone"
+      - name: Save IPA and SHA-256
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: NikonPhoto-iphone
+          path: ${{ runner.temp }}/iphone/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Run PhotoCore tests on macOS
+        run: swift test --package-path ios/Packages/PhotoCore

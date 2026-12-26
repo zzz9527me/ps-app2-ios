@@ -1,0 +1,493 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		A3520000000000000000000A = {
+			isa = PBXBuildFile;
+			productRef = A35200000000000000000008;
+		};
+		A3520000000000000000000B = {
+			isa = PBXBuildFile;
+			productRef = A35200000000000000000009;
+		};
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		A35200000000000000000022 = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A35200000000000000000021;
+			proxyType = 1;
+			remoteGlobalIDString = A35200000000000000000001;
+			remoteInfo = NikonPhoto;
+		};
+		A3520000000000000000002A = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A35200000000000000000021;
+			proxyType = 1;
+			remoteGlobalIDString = A35200000000000000000001;
+			remoteInfo = NikonPhoto;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		A35200000000000000000004 = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.application;
+			includeInIndex = 0;
+			path = NikonPhoto.app;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		A35200000000000000000005 = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.cfbundle;
+			includeInIndex = 0;
+			path = NikonPhotoTests.xctest;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		A35200000000000000000006 = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.cfbundle;
+			includeInIndex = 0;
+			path = NikonPhotoUITests.xctest;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		A3520000000000000000000C = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = A35200000000000000000001;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		A3520000000000000000000D = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				A3520000000000000000000C,
+			);
+			path = NikonPhoto;
+			sourceTree = "<group>";
+		};
+		A3520000000000000000000E = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = NikonPhotoTests;
+			sourceTree = "<group>";
+		};
+		A3520000000000000000000F = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = NikonPhotoUITests;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		A35200000000000000000019 = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A3520000000000000000000A,
+				A3520000000000000000000B,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A3520000000000000000001F = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A35200000000000000000028 = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		A35200000000000000000010 = {
+			isa = PBXGroup;
+			children = (
+				A35200000000000000000004,
+				A35200000000000000000005,
+				A35200000000000000000006,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		A35200000000000000000011 = {
+			isa = PBXGroup;
+			children = (
+				A3520000000000000000000D,
+				A3520000000000000000000E,
+				A3520000000000000000000F,
+				A35200000000000000000010,
+			);
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		A35200000000000000000001 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A35200000000000000000017;
+			buildPhases = (
+				A35200000000000000000018,
+				A35200000000000000000019,
+				A3520000000000000000001A,
+			);
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (
+				A3520000000000000000000D,
+			);
+			name = NikonPhoto;
+			packageProductDependencies = (
+				A35200000000000000000008,
+				A35200000000000000000009,
+			);
+			productName = NikonPhoto;
+			productReference = A35200000000000000000004;
+			productType = "com.apple.product-type.application";
+		};
+		A35200000000000000000002 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A3520000000000000000001D;
+			buildPhases = (
+				A3520000000000000000001E,
+				A3520000000000000000001F,
+				A35200000000000000000020,
+			);
+			buildRules = ();
+			dependencies = (
+				A35200000000000000000023,
+			);
+			fileSystemSynchronizedGroups = (
+				A3520000000000000000000E,
+			);
+			name = NikonPhotoTests;
+			packageProductDependencies = ();
+			productName = NikonPhotoTests;
+			productReference = A35200000000000000000005;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		A35200000000000000000003 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A35200000000000000000026;
+			buildPhases = (
+				A35200000000000000000027,
+				A35200000000000000000028,
+				A35200000000000000000029,
+			);
+			buildRules = ();
+			dependencies = (
+				A3520000000000000000002B,
+			);
+			fileSystemSynchronizedGroups = (
+				A3520000000000000000000F,
+			);
+			name = NikonPhotoUITests;
+			packageProductDependencies = ();
+			productName = NikonPhotoUITests;
+			productReference = A35200000000000000000006;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		A35200000000000000000021 = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				TargetAttributes = {
+					A35200000000000000000001 = {};
+					A35200000000000000000002 = {
+						TestTargetID = A35200000000000000000001;
+					};
+					A35200000000000000000003 = {
+						TestTargetID = A35200000000000000000001;
+					};
+				};
+			};
+			buildConfigurationList = A35200000000000000000014;
+			developmentRegion = "zh-Hans";
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				"zh-Hans",
+				en,
+				Base,
+			);
+			mainGroup = A35200000000000000000011;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				A35200000000000000000007,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = A35200000000000000000010;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				A35200000000000000000001,
+				A35200000000000000000002,
+				A35200000000000000000003,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		A3520000000000000000001A = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A35200000000000000000020 = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A35200000000000000000029 = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		A35200000000000000000018 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A3520000000000000000001E = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A35200000000000000000027 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		A35200000000000000000023 = {
+			isa = PBXTargetDependency;
+			target = A35200000000000000000001;
+			targetProxy = A35200000000000000000022;
+		};
+		A3520000000000000000002B = {
+			isa = PBXTargetDependency;
+			target = A35200000000000000000001;
+			targetProxy = A3520000000000000000002A;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		A35200000000000000000012 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				ENABLE_TESTABILITY = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		A35200000000000000000013 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		A35200000000000000000015 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.example.NikonPhoto;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				INFOPLIST_FILE = NikonPhoto/Info.plist;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+			};
+			name = Debug;
+		};
+		A35200000000000000000016 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.example.NikonPhoto;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				INFOPLIST_FILE = NikonPhoto/Info.plist;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+			};
+			name = Release;
+		};
+		A3520000000000000000001B = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.example.NikonPhotoTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/NikonPhoto.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/NikonPhoto";
+			};
+			name = Debug;
+		};
+		A3520000000000000000001C = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.example.NikonPhotoTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/NikonPhoto.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/NikonPhoto";
+			};
+			name = Release;
+		};
+		A35200000000000000000024 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.example.NikonPhotoUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_TARGET_NAME = NikonPhoto;
+			};
+			name = Debug;
+		};
+		A35200000000000000000025 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.example.NikonPhotoUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_TARGET_NAME = NikonPhoto;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		A35200000000000000000014 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A35200000000000000000012,
+				A35200000000000000000013,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A35200000000000000000017 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A35200000000000000000015,
+				A35200000000000000000016,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A3520000000000000000001D = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A3520000000000000000001B,
+				A3520000000000000000001C,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A35200000000000000000026 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A35200000000000000000024,
+				A35200000000000000000025,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		A35200000000000000000007 = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/PhotoCore;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		A35200000000000000000008 = {
+			isa = XCSwiftPackageProductDependency;
+			package = A35200000000000000000007;
+			productName = PhotoDomain;
+		};
+		A35200000000000000000009 = {
+			isa = XCSwiftPackageProductDependency;
+			package = A35200000000000000000007;
+			productName = ImageCore;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = A35200000000000000000021;
+}

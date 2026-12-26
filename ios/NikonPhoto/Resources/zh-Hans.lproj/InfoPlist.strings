@@ -1,0 +1,3 @@
+"NSBluetoothAlwaysUsageDescription" = "用于发现附近的尼康相机，并与你选择的相机配对。";
+"NSLocalNetworkUsageDescription" = "用于通过相机 Wi-Fi 浏览存储卡，并将选中的照片导入此应用。";
+"NSPhotoLibraryAddUsageDescription" = "仅在你选择保存到系统相册时，添加导入照片的副本或导出的作品。";

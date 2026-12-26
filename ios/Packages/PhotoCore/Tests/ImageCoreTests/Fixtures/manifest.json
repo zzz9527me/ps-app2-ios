@@ -1,0 +1,294 @@
+{
+  "version": 1,
+  "colorPatchCount": 10,
+  "maxMeanDeltaE00": 2,
+  "maxPositionErrorPixels": 1,
+  "controlled": [
+    {
+      "id": "Z50-JPEG",
+      "scope": "Z50II SDR JPEG，逐字节对照 1+10 张，方向、构图和色块各验 5 张",
+      "status": "blocked",
+      "references": []
+    },
+    {
+      "id": "Z50-HIF",
+      "scope": "Z50II HLG .HIF，逐字节对照 1+10 张，另验主图索引、亮部映射及 5 张构图色块",
+      "status": "blocked",
+      "references": []
+    },
+    {
+      "id": "Z50-NEF",
+      "scope": "按固件和录制模式登记，限隔离的传输与显影验证",
+      "status": "blocked",
+      "references": []
+    },
+    {
+      "id": "SDR",
+      "scope": "有据的 SDR 主图与色彩描述",
+      "status": "blocked",
+      "references": []
+    },
+    {
+      "id": "GAIN-MAP",
+      "scope": "有可信 SDR 基图和增益图的文件",
+      "status": "blocked",
+      "references": []
+    },
+    {
+      "id": "EXIF",
+      "scope": "方向及镜像、不同主图索引与横竖幅，含异常方向标记",
+      "status": "blocked",
+      "references": []
+    },
+    {
+      "id": "CORRUPT",
+      "scope": "截断、结构损坏、伪后缀的受控副本，保留原件对照",
+      "status": "blocked",
+      "references": []
+    },
+    {
+      "id": "FRAME",
+      "scope": "3:2、2:3、1:1、4:3 各两种分辨率，JPEG、PNG 各导出一次，照片和实色边框各取 10 点",
+      "status": "blocked",
+      "references": []
+    },
+    {
+      "id": "STRESS",
+      "scope": "6000 × 4000 共 10 张，四边各 5%、两段文字、两个图标",
+      "status": "blocked",
+      "references": []
+    },
+    {
+      "id": "R-OFFICIAL",
+      "scope": "官方 Imaging Recipe 完整版本、封面与样片",
+      "status": "blocked",
+      "references": []
+    },
+    {
+      "id": "R-REVIEWED",
+      "scope": "审核通过且取得授权的第三方 Imaging Recipe 完整版本、封面与样片",
+      "status": "blocked",
+      "references": []
+    }
+  ],
+  "controlledRecord": {
+    "storage": "仅在清单填写受控记录编号。原文件、许可和人工基准由受控记录保管。缺少授权或复核不得标为 approved。",
+    "fields": [
+      "sampleID",
+      "permissionID",
+      "sha256",
+      "model",
+      "firmware",
+      "captureMode",
+      "fileFormat",
+      "primaryImageIndex",
+      "storedWidth",
+      "storedHeight",
+      "exifOrientation",
+      "transferFunction",
+      "colorProfile",
+      "inputParameters",
+      "patchesXY",
+      "referenceID",
+      "referenceSHA256",
+      "referenceConditions",
+      "reviewer",
+      "reviewedAt",
+      "tolerances"
+    ],
+    "recipeSamples": "两类均须覆盖。SC-306 合计 10 张人工基准，每张 10 个固定色块。"
+  },
+  "generator": {
+    "script": "ios/Scripts/check_charts.py",
+    "toolchain": "Pillow 11.3.0, libjpeg-turbo 3.1.1",
+    "origin": "synthetic",
+    "model": null,
+    "firmware": null,
+    "humanReference": null,
+    "releaseEvidence": false,
+    "input": "JPEG quality=95, subsampling=0. Width and height are upright pixels. Inverse EXIF is applied before encoding. The truncated input is the first 32 bytes of synthetic-01.jpg.",
+    "coordinateSystem": "Upright normalized coordinates from the top left, x then y. Round down after scaling by width and height.",
+    "patches": [
+      [0.1, 0.25],
+      [0.3, 0.25],
+      [0.5, 0.25],
+      [0.7, 0.25],
+      [0.9, 0.25],
+      [0.1, 0.75],
+      [0.3, 0.75],
+      [0.5, 0.75],
+      [0.7, 0.75],
+      [0.9, 0.75]
+    ],
+    "check": "仅对合成图自检每通道与生成色值之差 ≤4，不用于判定 ΔE00。"
+  },
+  "synthetic": [
+    {
+      "file": "synthetic-01.jpg",
+      "width": 600,
+      "height": 400,
+      "orientation": 1,
+      "storedWidth": 600,
+      "storedHeight": 400,
+      "sha256": "244090558407eb727d3348a9cbdd2d9bf09a12381de0787a8f70aa0c3ed3d3af"
+    },
+    {
+      "file": "synthetic-02.jpg",
+      "width": 900,
+      "height": 600,
+      "orientation": 2,
+      "storedWidth": 900,
+      "storedHeight": 600,
+      "sha256": "dcdfdc337ff533815b689d74a4733e53ade144b3cc8b0034bf7f3d943a72933e"
+    },
+    {
+      "file": "synthetic-03.jpg",
+      "width": 400,
+      "height": 600,
+      "orientation": 3,
+      "storedWidth": 400,
+      "storedHeight": 600,
+      "sha256": "a9e0908409d42b78a9e98cf84b876edfc0f3b25c583e6365b7dbccec0aad0bf5"
+    },
+    {
+      "file": "synthetic-04.jpg",
+      "width": 600,
+      "height": 900,
+      "orientation": 4,
+      "storedWidth": 600,
+      "storedHeight": 900,
+      "sha256": "cf5a56f4842e3f88c1f0203650f2a2a4f308673d8ecc69418710b95dd0b83ba6"
+    },
+    {
+      "file": "synthetic-05.jpg",
+      "width": 400,
+      "height": 400,
+      "orientation": 5,
+      "storedWidth": 400,
+      "storedHeight": 400,
+      "sha256": "12e43832326207a02a8a41a23266ccc9fd6f5d1ee20eba4588be30675a8f304e"
+    },
+    {
+      "file": "synthetic-06.jpg",
+      "width": 800,
+      "height": 800,
+      "orientation": 6,
+      "storedWidth": 800,
+      "storedHeight": 800,
+      "sha256": "c0d04b732853e4a656a4ca3c93feba15f689e05c8da93b97ef35c0b8255772dc"
+    },
+    {
+      "file": "synthetic-07.jpg",
+      "width": 800,
+      "height": 600,
+      "orientation": 7,
+      "storedWidth": 600,
+      "storedHeight": 800,
+      "sha256": "2d3c7f17f3826942127c27ca857aeb16f07ef62e4374ff8cdc5a41816dc269e8"
+    },
+    {
+      "file": "synthetic-08.jpg",
+      "width": 1200,
+      "height": 900,
+      "orientation": 8,
+      "storedWidth": 900,
+      "storedHeight": 1200,
+      "sha256": "40d235474197716a85a582bf7ddfad126d6ceec23d50823fcf1994838ce8b992"
+    },
+    {
+      "file": "synthetic-09.jpg",
+      "width": 6000,
+      "height": 4000,
+      "orientation": 1,
+      "storedWidth": 6000,
+      "storedHeight": 4000,
+      "sha256": "22b4855a819917c14fe71ad136e82fb7c5a463aa883e72e173cc58076a200484"
+    },
+    {
+      "file": "synthetic-10.jpg",
+      "width": 6000,
+      "height": 4000,
+      "orientation": 1,
+      "storedWidth": 6000,
+      "storedHeight": 4000,
+      "sha256": "26d000248de6b6a51d032dcbd6e37fc1c2fddc351df4bd31856717bcc008930e"
+    },
+    {
+      "file": "synthetic-11.jpg",
+      "width": 6000,
+      "height": 4000,
+      "orientation": 1,
+      "storedWidth": 6000,
+      "storedHeight": 4000,
+      "sha256": "ce0e3329f58b6856b8490a8d6c86920491ef3f5abcb230b7c897fa0826407604"
+    },
+    {
+      "file": "synthetic-12.jpg",
+      "width": 6000,
+      "height": 4000,
+      "orientation": 1,
+      "storedWidth": 6000,
+      "storedHeight": 4000,
+      "sha256": "df3b3c43069a0a1cdfbdb4773a14274351dc665dc7022667482f9597b096c3b3"
+    },
+    {
+      "file": "synthetic-13.jpg",
+      "width": 6000,
+      "height": 4000,
+      "orientation": 1,
+      "storedWidth": 6000,
+      "storedHeight": 4000,
+      "sha256": "1f41ffe95dc43a3fcbb903c32006ba9268de9ce8a990301ecf3186be3276e652"
+    },
+    {
+      "file": "synthetic-14.jpg",
+      "width": 6000,
+      "height": 4000,
+      "orientation": 1,
+      "storedWidth": 6000,
+      "storedHeight": 4000,
+      "sha256": "62059e76ab0903e86d59400c820d46042cc7639805b9913a838dda63cd3daa1a"
+    },
+    {
+      "file": "synthetic-15.jpg",
+      "width": 6000,
+      "height": 4000,
+      "orientation": 1,
+      "storedWidth": 6000,
+      "storedHeight": 4000,
+      "sha256": "5ec19f1c53ad4ae0e17638d4255a60cc1aeb9b35b5d72a2220cbd3c2942a72ac"
+    },
+    {
+      "file": "synthetic-16.jpg",
+      "width": 6000,
+      "height": 4000,
+      "orientation": 1,
+      "storedWidth": 6000,
+      "storedHeight": 4000,
+      "sha256": "74e44dfd04476e1264735fcc656c35d71b894338930d782f3fb48002cceb49be"
+    },
+    {
+      "file": "synthetic-17.jpg",
+      "width": 6000,
+      "height": 4000,
+      "orientation": 1,
+      "storedWidth": 6000,
+      "storedHeight": 4000,
+      "sha256": "b2f1e66e346bb2f345234d7a90a584ccc4da933fc190fba07b5ca5c771e379f2"
+    },
+    {
+      "file": "synthetic-18.jpg",
+      "width": 6000,
+      "height": 4000,
+      "orientation": 1,
+      "storedWidth": 6000,
+      "storedHeight": 4000,
+      "sha256": "d57d5f8dc72698d696ffdfcff5adaf87031dbfbfd56e202a296965c418576437"
+    }
+  ],
+  "truncated": {
+    "file": "synthetic-truncated.jpg",
+    "bytes": 32,
+    "sha256": "5d40218f7bdae601b017c352ef5da12ac678a3dc60ae4dca8cc170332fbd14db"
+  }
+}
