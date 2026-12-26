@@ -92,10 +92,7 @@ extension Studio {
     public static func render(_ image: CGImage, layout: Layout, frame: Frame, width: Int,
                               background: String? = nil) throws -> CGImage {
         let height = layout.height(for: width)
-        let space: CGColorSpace
-        if let profile = image.colorSpace, profile.name == CGColorSpace.displayP3 {
-            space = profile
-        } else { space = CGColorSpace(name: CGColorSpace.sRGB)! }
+        let space = CGColorSpace(name: CGColorSpace.sRGB)!
         guard width > 0, width <= 65535, height <= 65535, width * height <= 65_000_000,
               let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
                                   space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue |

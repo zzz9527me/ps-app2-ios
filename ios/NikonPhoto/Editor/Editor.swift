@@ -161,7 +161,7 @@ struct Editor: View {
                     Button { draft.select(m.id) } label: {
                         Label(m.body, systemImage: m.kind == .icon ? "sparkle" : "textformat")
                             .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-                    }.foregroundStyle(draft.selected == m.id ? Color.gold : .white)
+                    }.foregroundStyle(draft.selected == m.id ? Color.gold : .white).accessibilityIdentifier("layer.row")
                     Button { move(m, 1) } label: { Image(systemName: "arrow.up").frame(width: 40,height: 42) }
                         .disabled(draft.frame.layers.last?.id == m.id).accessibilityLabel("上移")
                     Button { move(m, -1) } label: { Image(systemName: "arrow.down").frame(width: 40,height: 42) }

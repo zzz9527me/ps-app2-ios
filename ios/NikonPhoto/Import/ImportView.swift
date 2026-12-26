@@ -84,7 +84,7 @@ struct ImportView: View {
             selected = []
             confirm = true
         }
-        .fileImporter(isPresented: $files, allowedContentTypes: [.jpeg, .heic, .heif, .png], allowsMultipleSelection: true) { result in
+        .fileImporter(isPresented: $files, allowedContentTypes: [.jpeg, .heic, .heif, .png, UTType(filenameExtension: "hif") ?? .heif], allowsMultipleSelection: true) { result in
             do {
                 let urls = try result.get()
                 jobs = urls.map { Job(name: $0.lastPathComponent, url: $0) }

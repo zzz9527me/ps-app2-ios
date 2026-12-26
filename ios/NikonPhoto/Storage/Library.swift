@@ -41,11 +41,21 @@ struct Catalog: Codable, Sendable {
 }
 
 @ModelActor actor Vault {
-    static let directory = URL.applicationSupportDirectory.appendingPathComponent("Library-v1", isDirectory: true)
+    #if DEBUG
+    private static let testRun = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+    #else
+    private static let testRun = false
+    #endif
+    static let directory: URL = {
+        let base = testRun ? FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+                           : URL.applicationSupportDirectory
+        return base.appendingPathComponent("Library-v1", isDirectory: true)
+    }()
     static func open() async throws -> Vault {
         try await Task.detached {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            let container = try ModelContainer(for: LibraryEntry.self)
+            let config = ModelConfiguration(isStoredInMemoryOnly: testRun)
+            let container = try ModelContainer(for: LibraryEntry.self, configurations: config)
             return Vault(modelContainer: container)
         }.value
     }

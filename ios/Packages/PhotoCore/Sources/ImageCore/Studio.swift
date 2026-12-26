@@ -73,10 +73,15 @@ public enum Studio {
                                                                 options as CFDictionary) else {
             throw StudioError("解码失败，请检查照片是否完整。")
         }
-        if String(describing: image.colorSpace?.name).localizedCaseInsensitiveContains("2100") {
+        let profile = (image.colorSpace?.name as String? ?? "").uppercased()
+        if profile.contains("HLG") || profile.contains("PQ") || profile.contains("2100") {
             let ci = CIImage(cgImage: image, options: [.toneMapHDRtoSDR: true])
-            guard let sdr = CIContext().createCGImage(ci, from: ci.extent, format: .RGBA8,
-                                   colorSpace: CGColorSpace(name: CGColorSpace.displayP3)!) else {
+            let context = CIContext(options: [
+                .workingColorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!,
+                .workingFormat: CIFormat.RGBAh.rawValue
+            ])
+            guard let sdr = context.createCGImage(ci, from: ci.extent, format: .RGBA8,
+                                   colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!) else {
                 throw StudioError("无法转换 HDR 照片。")
             }
             return sdr

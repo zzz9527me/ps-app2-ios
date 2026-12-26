@@ -90,8 +90,33 @@ struct Gallery: View {
     }
     @ViewBuilder private var grid: some View {
         if photos.isEmpty {
-            ContentUnavailableView(favorites ? "还没有收藏" : "还没有照片", systemImage: favorites ? "heart" : "photo")
-            if !favorites { welcome }
+            if favorites { ContentUnavailableView("还没有收藏", systemImage: "heart") }
+            else { welcome }
+        } else if photos.count == 1, let shot = photos.first, large {
+            VStack(alignment: .leading, spacing: 16) {
+                NavigationLink { ShotDetail(shot: shot) } label: {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Thumb(url: shot.original, limit: 1300)
+                            .aspectRatio(max(0.85, min(1.6, CGFloat(shot.info.width)/CGFloat(shot.info.height))), contentMode: .fit)
+                        HStack {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(shot.name).font(.headline).lineLimit(1)
+                                Text("\(shot.info.format)   ·   \(shot.info.dimensions) px")
+                                    .font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if shot.favorite { Image(systemName: "heart.fill").foregroundStyle(Color.gold) }
+                            Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                        }.padding(16)
+                    }.background(Color.panel).tile(18)
+                }.buttonStyle(.plain).accessibilityIdentifier("gallery.photo")
+                Button { library.editor = Session(shot: shot) } label: {
+                    Label("设计相框", systemImage: "rectangle.inset.filled")
+                }.buttonStyle(Primary())
+                Button { library.tab = 1 } label: {
+                    Label("继续导入", systemImage: "plus").frame(maxWidth: .infinity, minHeight: 44)
+                }.font(.subheadline.bold())
+            }
         } else {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: large ? 2 : 3), spacing: 10) {
                 ForEach(photos) { shot in

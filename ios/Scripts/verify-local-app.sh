@@ -16,6 +16,7 @@ for label in ["iPhone 15 Pro","iPhone 16 Pro","iPhone 17 Pro","iPhone"]:
 sys.exit(1)')
 xcrun simctl boot "$id" || true
 args=(-project ios/NikonPhoto.xcodeproj -scheme NikonPhoto -configuration Debug -destination "platform=iOS Simulator,id=$id" -derivedDataPath "$derived")
+xcodebuild -list -project ios/NikonPhoto.xcodeproj
 xcodebuild "${args[@]}" build
 xcrun simctl bootstatus "$id" -b
 xcrun simctl install "$id" "$derived/Build/Products/Debug-iphonesimulator/NikonPhoto.app"
