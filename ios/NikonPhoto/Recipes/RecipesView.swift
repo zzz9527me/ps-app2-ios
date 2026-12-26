@@ -6,13 +6,17 @@ struct RecipesView: View {
     @Environment(Library.self) private var library
     @State private var draft: Recipe?
     @State private var query = ""
+    @State private var group = ""
+    private var groups: [String] {
+        Set(library.data.recipes.map(\.category).filter { !$0.isEmpty }).sorted()
+    }
     @State private var favorites = false
     @State private var importing = false
     @State private var error: String?
     @State private var remove: Recipe?
     private var results: [Recipe] {
         library.data.recipes.filter { recipe in
-            (!favorites || recipe.favorite) && (query.isEmpty ||
+            (group.isEmpty || recipe.category == group) && (!favorites || recipe.favorite) && (query.isEmpty ||
                 [recipe.name,recipe.category,recipe.camera,recipe.profile,recipe.notes,recipe.whiteBalance]
                     .joined(separator: " ").localizedCaseInsensitiveContains(query))
         }
@@ -32,7 +36,15 @@ struct RecipesView: View {
                         Button { favorites.toggle() } label: { Image(systemName: favorites ? "heart.fill" : "heart").frame(width: 40, height: 44) }
                             .accessibilityLabel("只看收藏")
                     }.padding(.horizontal, 12).background(Color.panel, in: RoundedRectangle(cornerRadius: 14))
-                    SectionTitle("我的方案", results.count)
+                    HStack {
+                        SectionTitle("我的方案", results.count)
+                        if !groups.isEmpty || !group.isEmpty {
+                            Menu {
+                                Button("全部风格") { group = "" }
+                                ForEach(groups, id: \.self) { value in Button(value) { group = value } }
+                            } label: { Label(group.isEmpty ? "风格" : group, systemImage: "line.3.horizontal.decrease").lineLimit(1) }
+                        }
+                    }
                     if results.isEmpty { ContentUnavailableView("没有匹配的方案", systemImage: "magnifyingglass") }
                     LazyVStack(spacing: 14) {
                         ForEach(results) { note in card(note) }
@@ -131,7 +143,7 @@ struct RecipeEditor: View {
                 if !library.data.shots.isEmpty {
                     Section("参考照片 · 仅本机可见") {
                         ScrollView(.horizontal) {
-                            HStack {
+                            LazyHStack {
                                 Button("无") { note.cover = nil }.frame(width: 44)
                                 ForEach(library.data.shots) { shot in
                                     Button { note.cover = shot.id } label: {

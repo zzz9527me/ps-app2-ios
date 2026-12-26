@@ -37,4 +37,34 @@ final class LaunchTests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["gallery.photo"].firstMatch.waitForExistence(timeout: 10))
     }
+
+    @MainActor
+    func testStudioRecoveryAfterRelaunch() {
+        let app = XCUIApplication()
+        let language = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launchArguments = language + ["show-studio"]
+        app.launch()
+        let icons = app.buttons["tool.2"]
+        XCTAssertTrue(icons.waitForExistence(timeout: 15))
+        icons.tap()
+        let star = app.buttons["star.★"]
+        XCTAssertTrue(star.waitForExistence(timeout: 5))
+        star.tap()
+        app.buttons["icon.★"].tap()
+        XCTAssertTrue(app.staticTexts["draft.saved"].firstMatch.waitForExistence(timeout: 5)
+                      || app.descendants(matching: .any)["draft.saved"].firstMatch.exists)
+        app.terminate()
+        app.launchArguments = language
+        app.launch()
+        let draft = app.buttons["draft.open"].firstMatch
+        XCTAssertTrue(draft.waitForExistence(timeout: 12))
+        draft.tap()
+        let restore = app.buttons["draft.restore"]
+        XCTAssertTrue(restore.waitForExistence(timeout: 8))
+        restore.tap()
+        let layers = app.buttons["tool.3"]
+        XCTAssertTrue(layers.waitForExistence(timeout: 10))
+        layers.tap()
+        XCTAssertTrue(app.buttons["layer.row"].element(boundBy: 1).waitForExistence(timeout: 6))
+    }
 }

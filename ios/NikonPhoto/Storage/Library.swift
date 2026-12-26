@@ -26,12 +26,35 @@ struct Design: Identifiable, Sendable, Codable, Equatable {
     var frame: Frame
     var ratio: Double
     var updated = Date()
+    var category: String?
+    var starred: Bool?
+    var lastUsed: Date?
+    func duplicate() -> Design {
+        var copy = self
+        copy.id = UUID()
+        copy.name = String(name.prefix(75)) + " 副本"
+        copy.updated = Date()
+        copy.lastUsed = nil
+        copy.starred = false
+        return copy
+    }
     var preview: URL { Vault.directory.appendingPathComponent(id.uuidString + ".jpg") }
 }
+struct Recovery: Codable, Identifiable, Sendable, Equatable {
+    let id: UUID
+    let source: String
+    let name: String
+    var frame: Frame
+    var revision: Int
+    var updated = Date()
+}
+
 struct Catalog: Codable, Sendable {
     var shots = [Shot]()
     var designs = [Design]()
     var recipes = [Recipe]()
+    var recoveries = [Recovery]()
+    var batches = [BatchPlan]()
 }
 
 @Model final class LibraryEntry {
@@ -64,12 +87,16 @@ struct Catalog: Codable, Sendable {
         let decoder = JSONDecoder()
         for entry in try modelContext.fetch(FetchDescriptor<LibraryEntry>()) {
             switch entry.key.first {
+            case "a": result.recoveries.append(try decoder.decode(Recovery.self, from: entry.content))
+            case "b": result.batches.append(try decoder.decode(BatchPlan.self, from: entry.content))
             case "p": result.shots.append(try decoder.decode(Shot.self, from: entry.content))
             case "d": result.designs.append(try decoder.decode(Design.self, from: entry.content))
             case "r": result.recipes.append(try decoder.decode(Recipe.self, from: entry.content))
             default: break
             }
         }
+        result.recoveries.sort { $0.updated > $1.updated }
+        result.batches.sort { $0.updated > $1.updated }
         result.shots.sort { $0.imported > $1.imported }
         result.designs.sort { $0.updated > $1.updated }
         result.recipes.sort { $0.modified > $1.modified }
@@ -79,33 +106,88 @@ struct Catalog: Codable, Sendable {
         let request = FetchDescriptor<LibraryEntry>(predicate: #Predicate { $0.key == key })
         return try modelContext.fetch(request).first
     }
-    private func store(_ key: String, _ value: (some Encodable)?) throws {
+    private func stage(_ key: String, _ value: (some Encodable)?) throws {
         let found = try entry(key)
         if let value {
             let bytes = try JSONEncoder().encode(value)
             if let found { found.content = bytes }
             else { modelContext.insert(LibraryEntry(key: key, content: bytes)) }
         } else if let found { modelContext.delete(found) }
-        do { try modelContext.save() } catch { modelContext.rollback(); throw error }
+    }
+    private func store(_ key: String, _ value: (some Encodable)?) throws {
+        do { try stage(key, value); try modelContext.save() } catch { modelContext.rollback(); throw error }
     }
     func save(_ shot: Shot) throws { try store("p"+shot.id, shot) }
     func save(_ recipe: Recipe, remove: Bool = false) throws {
         guard recipe.valid || remove else { throw StudioError("请检查名称、参数和备注长度。") }
         try store("r"+recipe.id.uuidString, remove ? nil : recipe)
     }
-    func save(_ design: Design, image: CGImage?) throws {
+    func autosave(_ recovery: Recovery) throws {
+        try Task.checkCancellation()
+        let key = "a"+recovery.id.uuidString
+        if let previous = try entry(key) {
+            let old = try JSONDecoder().decode(Recovery.self, from: previous.content)
+            guard old.source == recovery.source && old.revision < recovery.revision else {
+                throw StudioError("已有更新的草稿，请重新打开。")
+            }
+        }
+        try store(key, recovery)
+    }
+    func discard(_ id: UUID) throws {
+        try Task.checkCancellation()
+        try store("a"+id.uuidString, Optional<Recovery>.none)
+    }
+    func storeBatch(_ plan: BatchPlan, remove: Bool = false) throws {
+        try store("b"+plan.id.uuidString, remove ? nil : plan)
+    }
+    func save(_ design: Design, image: CGImage?, clearing: UUID? = nil, using: UUID? = nil,
+              batch: BatchPlan? = nil) throws {
+        let fm = FileManager.default
         let temp = Self.directory.appendingPathComponent(UUID().uuidString + ".jpg")
-        defer { try? FileManager.default.removeItem(at: temp) }
+        let backup = Self.directory.appendingPathComponent(UUID().uuidString + ".jpg")
+        defer { try? fm.removeItem(at: temp); try? fm.removeItem(at: backup) }
         if let image { try Studio.write(image, to: temp, jpegQuality: 85, metadataFrom: nil) }
-        try store("d"+design.id.uuidString, design)
-        if image != nil {
-            if FileManager.default.fileExists(atPath: design.preview.path) {
-                _ = try FileManager.default.replaceItemAt(design.preview, withItemAt: temp)
-            } else { try FileManager.default.moveItem(at: temp, to: design.preview) }
+        var installed = false
+        do {
+            if let batch {
+                // A recovered batch must never write again to a successful project.
+                guard try entry("d"+design.id.uuidString) == nil else { return }
+                try stage("b"+batch.id.uuidString, batch)
+            }
+            if let clearing { try stage("a"+clearing.uuidString, Optional<Recovery>.none) }
+            if let using, let record = try entry("d"+using.uuidString) {
+                var template = try JSONDecoder().decode(Design.self, from: record.content)
+                if template.source == nil {
+                    template.lastUsed = Date()
+                    try stage(record.key, template)
+                }
+            }
+            try stage("d"+design.id.uuidString, design)
+            if image != nil {
+                if fm.fileExists(atPath: design.preview.path) {
+                    try fm.copyItem(at: design.preview, to: backup)
+                    _ = try fm.replaceItemAt(design.preview, withItemAt: temp)
+                } else { try fm.moveItem(at: temp, to: design.preview) }
+                installed = true
+            }
+            try modelContext.save()
+        } catch {
+            modelContext.rollback()
+            if installed { try? fm.removeItem(at: design.preview) }
+            if fm.fileExists(atPath: backup.path) { try? fm.moveItem(at: backup, to: design.preview) }
+            throw error
         }
     }
+    func duplicate(_ item: Design) throws {
+        let image = try? Studio.decode(item.preview, limit: 480)
+        try save(item.duplicate(), image: image)
+    }
     func delete(_ design: Design) throws {
-        try store("d"+design.id.uuidString, Optional<Design>.none)
+        do {
+            try stage("a"+design.id.uuidString, Optional<Recovery>.none)
+            try stage("d"+design.id.uuidString, Optional<Design>.none)
+            try modelContext.save()
+        } catch { modelContext.rollback(); throw error }
         try? FileManager.default.removeItem(at: design.preview)
     }
     func delete(_ shot: Shot) throws {

@@ -21,6 +21,9 @@ actor Painter {
         let boxes = Dictionary(uniqueKeysWithValues: frame.layers.map { ($0.id, Studio.bounds($0, layout: layout)) })
         return Preview(image: image, rectangles: boxes, conflicts: Studio.issues(frame, layout: layout))
     }
+    func fit(_ frame: Frame) throws -> Frame {
+        try Studio.fitted(frame, width: shot.info.width, height: shot.info.height)
+    }
     func export(_ frame: Frame, options: OutputOptions) throws -> URL {
         let layout = frame.layout(shot.info.width, shot.info.height)
         guard Studio.issues(frame, layout: layout).isEmpty else { throw StudioError("请先处理图层冲突。") }
@@ -46,6 +49,12 @@ actor Painter {
 @MainActor @Observable final class Draft {
     let shot: Shot
     let painter: Painter
+    var key: UUID
+    var revision: Int
+    var changed = false
+    var savedAt: Date?
+    var saveError: String?
+    var writing: Task<Void, Never>?
     var history: Timeline<Frame>
     var frame: Frame
     var baseline: Frame
@@ -69,7 +78,11 @@ actor Painter {
         project = session.design
         frame = session.initial
         history = Timeline(session.initial)
-        baseline = session.initial
+        baseline = session.design?.frame ?? (session.recovery == nil ? session.initial : Frame())
+        changed = session.recovery != nil
+        key = session.recovery?.id ?? session.design?.id ?? UUID()
+        savedAt = session.recovery?.updated
+        revision = session.recovery?.revision ?? 0
     }
     func change(_ edit: (inout Frame) -> Void, resetApproval: Bool = true) {
         var next = frame
@@ -83,6 +96,7 @@ actor Painter {
                 if moved || !frame.layers.contains(next.layers[i]) { next.layers[i].approved = false }
             }
         }
+        if pending == nil { changed = true }
         frame = next
         if !editing { history.commit(next) }
     }
@@ -93,6 +107,7 @@ actor Painter {
     func undo(_ redo: Bool = false) {
         editingChanged(false)
         if redo { history.redo() } else { history.undo() }
+        if pending == nil { changed = true }
         frame = history.value
         if mark == nil { selected = nil }
     }
@@ -130,7 +145,50 @@ actor Painter {
         let edge = side
         return Binding(get: { self.frame[edge][keyPath: key] }, set: { v in self.change { $0[edge][keyPath: key] = v } })
     }
+    func schedule(_ library: Library, now: Bool = false) {
+        guard pending == nil, changed, let vault = library.vault else { return }
+        writing?.cancel()
+        revision += 1
+        let number = revision
+        let id = key
+        let snapshot = frame
+        let name = project?.name ?? (shot.name as NSString).deletingPathExtension
+        let needed = dirty
+        writing = Task { [weak self] in
+            do {
+                if !now { try await Task.sleep(for: .milliseconds(800)) }
+                try Task.checkCancellation()
+                guard let self, self.key == id, self.revision == number else { return }
+                let record = Recovery(id: id, source: self.shot.id, name: name, frame: snapshot, revision: number)
+                if needed { try await vault.autosave(record) }
+                else { try await vault.discard(id) }
+                guard !Task.isCancelled, self.key == id, self.revision == number else { return }
+                library.data.recoveries.removeAll { $0.id == id }
+                if needed { library.data.recoveries.insert(record, at: 0) }
+                self.savedAt = needed ? record.updated : nil
+                self.saveError = nil
+            } catch {
+                if !Task.isCancelled { self?.saveError = "草稿保存失败，点按重试" }
+            }
+        }
+    }
+    func stopWriting() {
+        writing?.cancel()
+        writing = nil
+        revision += 1
+    }
+    func didSave(_ record: Design) {
+        key = record.id
+        project = record
+        baseline = record.frame
+        pending = nil
+        beforeTemplate = nil
+        changed = false
+        savedAt = nil
+        saveError = nil
+    }
     func apply(_ design: Design) {
+        editingChanged(false)
         beforeTemplate = history
         pending = design
         selected = nil

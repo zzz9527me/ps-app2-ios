@@ -12,8 +12,16 @@ struct Gallery: View {
     @State private var removing: Design?
     @State private var busy = false
 
+    @State private var batch: BatchPlan?
+    @State private var search = ""
+    @State private var format = ""
+    @State private var searching = false
+
     private var photos: [Shot] {
-        let shots = library.data.shots.filter { !favorites || $0.favorite }
+        let shots = library.data.shots.filter { shot in
+            (!favorites || shot.favorite) && (format.isEmpty || format == shot.info.format) &&
+            (search.isEmpty || [shot.name,shot.info.camera,shot.info.lens,shot.info.date].joined(separator: " ").localizedCaseInsensitiveContains(search))
+        }
         return oldest ? Array(shots.reversed()) : shots
     }
     private var projects: [Design] { library.data.designs.filter { $0.source != nil } }
@@ -22,7 +30,16 @@ struct Gallery: View {
             VStack(alignment: .leading, spacing: 22) {
                 Header(tag: "PHOTO LIBRARY", title: "照片库") {
                     if !library.data.shots.isEmpty {
+                        if pageIndex == 0 {
+                            Button { searching.toggle(); if !searching { search = "" } } label: {
+                                RoundIcon(searching ? "xmark" : "magnifyingglass")
+                            }.accessibilityLabel("搜索照片")
+                        }
                         Menu {
+                            Picker("格式", selection: $format) {
+                                Text("全部格式").tag("")
+                                ForEach(["JPEG","HEIF","PNG"], id: \.self) { Text($0).tag($0) }
+                            }
                             Toggle("仅看收藏", isOn: $favorites)
                             Toggle("最早导入在前", isOn: $oldest)
                             Toggle("大缩略图", isOn: $large)
@@ -30,17 +47,43 @@ struct Gallery: View {
                     }
                     Button { library.tab = 1 } label: { RoundIcon("plus") }.accessibilityLabel("导入照片")
                 }
-                if library.data.shots.isEmpty && projects.isEmpty { welcome }
+                if library.data.shots.isEmpty && projects.isEmpty && library.data.recoveries.isEmpty && library.data.batches.isEmpty { welcome }
                 else {
                     Picker("内容", selection: $pageIndex) {
                         Text("照片  \(photos.count)").tag(0)
                         Text("相框项目  \(projects.count)").tag(1)
                     }.pickerStyle(.segmented)
-                    if pageIndex == 0 { grid } else { projectList }
+                    progressCards
+                    if pageIndex == 0 {
+                        if searching {
+                            TextField("搜索文件名、机型、镜头或日期", text: $search)
+                                .padding(14).background(Color.panel).tile(14)
+                        }
+                        if !photos.isEmpty || favorites || !format.isEmpty {
+                            HStack {
+                                if favorites || !format.isEmpty {
+                                    Button { format = ""; favorites = false } label: {
+                                        Label([favorites ? "收藏" : "", format].filter { !$0.isEmpty }.joined(separator: " · "), systemImage: "xmark.circle.fill")
+                                    }
+                                } else { Text("已导入").foregroundStyle(.secondary) }
+                                Spacer()
+                                Button { batch = BatchPlan() } label: {
+                                    Label("批量套框", systemImage: "rectangle.stack.badge.plus")
+                                }.disabled(photos.isEmpty).accessibilityIdentifier("batch.open")
+                            }.font(.subheadline.weight(.semibold))
+                        }
+                        grid
+                    } else { projectList }
                 }
             }.page()
         }
         .background(Color.night.ignoresSafeArea())
+        .sheet(item: $batch) { item in BatchView(plan: item, photos: photos) }
+        #if DEBUG && targetEnvironment(simulator)
+        .onAppear {
+            if ProcessInfo.processInfo.arguments.contains("show-batch") && !photos.isEmpty { batch = BatchPlan() }
+        }
+        #endif
         .message($error)
         .alert("删除项目「\(removing?.name ?? "")」？", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
                presenting: removing) { design in
@@ -49,7 +92,36 @@ struct Gallery: View {
                 catch { self.error = error.localizedDescription }
             } }
             Button("取消", role: .cancel) {}
-        } message: { _ in Text("保留照片和已导出的文件。") }
+        } message: { _ in Text("同时删除这个项目的自动草稿。照片和已导出的文件会保留。") }
+    }
+    @ViewBuilder private var progressCards: some View {
+        if !library.data.recoveries.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                SectionTitle("未完成的设计", library.data.recoveries.count)
+                ForEach(library.data.recoveries) { item in
+                    Button { library.recoveryPrompt = item } label: {
+                        HStack(spacing: 12) {
+                            if let shot = library.data.shots.first(where: { $0.id == item.source }) {
+                                Thumb(url: shot.thumb).frame(width: 58, height: 58).tile(10)
+                            }
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(item.name).font(.headline).lineLimit(1)
+                                Text(item.updated.formatted(date: .abbreviated, time: .standard))
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Text("查看草稿").font(.footnote.bold()).foregroundStyle(Color.gold)
+                        }.padding(12).background(Color.panel).tile(16)
+                    }.buttonStyle(.plain).accessibilityIdentifier("draft.open")
+                }
+            }
+        }
+        ForEach(library.data.batches) { plan in
+            Button { batch = plan } label: {
+                ActionRow(symbol: "rectangle.stack", title: plan.name,
+                          detail: "批量套框 · 已创建 \(plan.count(.created)) / \(plan.rows.count)  ·  查看结果")
+            }.buttonStyle(.plain)
+        }
     }
     private var welcome: some View {
         VStack(alignment: .leading, spacing: 24) {
@@ -90,7 +162,9 @@ struct Gallery: View {
     }
     @ViewBuilder private var grid: some View {
         if photos.isEmpty {
-            if favorites { ContentUnavailableView("还没有收藏", systemImage: "heart") }
+            if favorites || !format.isEmpty || !search.isEmpty {
+                ContentUnavailableView("没有匹配的照片", systemImage: "magnifyingglass")
+            }
             else { welcome }
         } else if photos.count == 1, let shot = photos.first, large {
             VStack(alignment: .leading, spacing: 16) {
@@ -110,7 +184,7 @@ struct Gallery: View {
                         }.padding(16)
                     }.background(Color.panel).tile(18)
                 }.buttonStyle(.plain).accessibilityIdentifier("gallery.photo")
-                Button { library.editor = Session(shot: shot) } label: {
+                Button { library.open(shot) } label: {
                     Label("设计相框", systemImage: "rectangle.inset.filled")
                 }.buttonStyle(Primary())
                 Button { library.tab = 1 } label: {
@@ -146,7 +220,7 @@ struct Gallery: View {
             let shot = library.data.shots.first { $0.id == project.source }
             HStack {
                 Button {
-                    if let shot { library.editor = Session(shot: shot, design: project, initial: project.frame) }
+                    if let shot { library.open(shot, project: project) }
                     else { error = "请重新导入同一份原文件，即可重新关联这个项目。" }
                 } label: {
                     HStack(spacing: 12) {
@@ -198,11 +272,11 @@ struct ShotDetail: View {
                         if !value.isEmpty { Text(value) }
                     }
                 }.foregroundStyle(.secondary).font(.subheadline)
-                Button { library.editor = Session(shot: current) } label: {
+                Button { library.open(current) } label: {
                     Label("设计相框", systemImage: "rectangle.inset.filled")
                 }.buttonStyle(Primary()).accessibilityIdentifier("create.frame")
                 ForEach(library.data.designs.filter { $0.source == shot.id }) { design in
-                    Button { library.editor = Session(shot: current, design: design, initial: design.frame) } label: {
+                    Button { library.open(current, project: design) } label: {
                         ActionRow(symbol: "pencil", title: design.name, detail: "继续编辑 · \(design.updated.formatted())")
                     }.buttonStyle(.plain)
                 }

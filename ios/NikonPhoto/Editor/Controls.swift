@@ -6,14 +6,30 @@ struct Paint: View {
     @Binding var hex: String
     @State private var entry = ""
     @State private var edit = false
+    @AppStorage("recent.colors") private var saved = ""
+    private var recent: [String] { saved.split(separator: ",").compactMap { validHex(String($0)) } }
+    private func choose(_ color: String) {
+        hex = color
+        saved = ([color] + recent.filter { $0 != color }).prefix(8).joined(separator: ",")
+    }
     private let swatches = ["FFFFFF","FCFAF5","D8C6A7","FFCF51","80918C","35404D","16171A"]
     var body: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 10) {
-                ColorPicker("自选颜色", selection: Binding(get: { Color(hex: hex) }, set: { hex = $0.rgb }),
+                if !recent.isEmpty {
+                    Menu {
+                        ForEach(recent, id: \.self) { code in
+                            Button { choose(code) } label: {
+                                Label { Text("#"+code) } icon: { Image(systemName: "circle.fill").foregroundStyle(Color(hex: code)) }
+                            }
+                        }
+                    } label: { Image(systemName: "clock.arrow.circlepath").frame(width: 36, height: 44) }
+                        .accessibilityLabel("最近颜色")
+                }
+                ColorPicker("自选颜色", selection: Binding(get: { Color(hex: hex) }, set: { choose($0.rgb) }),
                             supportsOpacity: false).labelsHidden().frame(width: 40, height: 44)
                 ForEach(swatches, id: \.self) { color in
-                    Button { hex = color } label: {
+                    Button { choose(color) } label: {
                         Circle().fill(Color(hex: color)).frame(width: 30, height: 30)
                             .overlay(Circle().stroke(Color.white.opacity(0.28)))
                             .padding(3).overlay(Circle().stroke(Color.gold, lineWidth: hex == color ? 2 : 0))
@@ -24,7 +40,7 @@ struct Paint: View {
         }.scrollIndicators(.hidden)
         .alert("六位十六进制颜色", isPresented: $edit) {
             TextField("例如 FFCF51", text: $entry).textInputAutocapitalization(.characters)
-            Button("应用") { if let h = validHex(entry) { hex = h } }.disabled(validHex(entry) == nil)
+            Button("应用") { if let h = validHex(entry) { choose(h) } }.disabled(validHex(entry) == nil)
             Button("取消", role: .cancel) {}
         }
     }
@@ -102,29 +118,17 @@ struct MarkPanel: View {
     @State private var text = ""
     @State private var creating = false
     @State private var writing = false
-    private let shapes = ["★","✦","✧","●","◉","◎","✚","❖","▲","◆","■","✳","♥","☀︎","☾","✈︎","♬","∞","©","®"]
+    @State private var style: LetterStyle?
+    @State private var group = 0
+    @AppStorage("icons.favorites") private var saved = ""
+    private let names = ["星光","几何","旅行","符号","收藏"]
+    private let groups = [["★","✦","✧","✳","☆","✶"],["●","◉","◎","▲","◆","■","❖","✚"],
+                          ["☀︎","☾","✈︎","☁︎","☂︎","☃︎"],["♥","♬","∞","©","®","✿","✎"]]
+    private var favorites: [String] { saved.split(separator: ",").map(String.init) }
+    private var icons: [String] { group == 4 ? favorites : groups[group] }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if kind == .text {
-                HStack {
-                    Button { creating = true; text = ""; writing = true } label: {
-                        Label("新增文字", systemImage: "plus")
-                    }.buttonStyle(.bordered)
-                    if !draft.shot.info.exposure.isEmpty { Button("拍摄参数") { draft.add(.text, body: draft.shot.info.exposure) } }
-                    if !draft.shot.info.camera.isEmpty { Button("相机") { draft.add(.text, body: draft.shot.info.camera) } }
-                }.font(.subheadline)
-            } else {
-                ScrollView(.horizontal) {
-                    HStack {
-                        ForEach(shapes, id: \.self) { shape in
-                            Button { draft.add(.icon, body: shape) } label: {
-                                Text(shape).font(.title2).frame(width: 44, height: 44)
-                                    .background(Color.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
-                            }.foregroundStyle(.white)
-                        }
-                    }
-                }.scrollIndicators(.hidden)
-            }
+            if kind == .text { textActions } else { iconActions }
             if let m = draft.mark, m.kind == kind {
                 HStack {
                     if kind == .text {
@@ -169,13 +173,92 @@ struct MarkPanel: View {
                         ToolbarItem(placement: .cancellationAction) { Button("取消") { writing = false } }
                         ToolbarItem(placement: .confirmationAction) {
                             Button("完成") {
-                                if creating { draft.add(.text, body: text) }
+                                if creating {
+                                    draft.add(.text, body: text)
+                                    if let style { draft.modify { style.apply(to: &$0) } }
+                                }
                                 else { draft.modify { $0.body = text } }
                                 writing = false
                             }.disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || text.count > 500)
                         }
                     }
             }.presentationDetents([.medium, .large])
+        }
+    }
+    private var textActions: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Button("新增文字", systemImage: "plus") {
+                    creating = true; style = nil; text = ""; writing = true
+                }.buttonStyle(.bordered)
+                Spacer()
+                Menu("插入信息", systemImage: "camera") {
+                    let info = draft.shot.info
+                    Button("文件名") { draft.add(.text, body: draft.shot.name) }
+                    if !info.camera.isEmpty { Button("机型") { draft.add(.text, body: info.camera) } }
+                    if !info.lens.isEmpty { Button("镜头") { draft.add(.text, body: info.lens) } }
+                    if !info.exposure.isEmpty { Button("拍摄参数") { draft.add(.text, body: info.exposure) } }
+                    if !info.date.isEmpty { Button("拍摄日期") { draft.add(.text, body: String(info.date.prefix(10))) } }
+                }
+            }.font(.subheadline)
+            HStack(spacing: 7) {
+                ForEach(LetterStyle.allCases, id: \.rawValue) { preset in
+                    Button {
+                        if draft.mark?.kind == .text { draft.modify { preset.apply(to: &$0) } }
+                        else {
+                            creating = true
+                            style = preset
+                            let info = draft.shot.info
+                            switch preset {
+                            case .date: text = String(info.date.prefix(10))
+                            case .exposure: text = info.exposure
+                            default: text = ""
+                            }
+                            writing = true
+                        }
+                    } label: {
+                        Text(preset.rawValue)
+                            .font(preset == .title ? .subheadline.bold() : preset == .exposure ?
+                                   .system(size: 13, design: .monospaced) : .system(size: 15, design: .serif))
+                            .italic(preset == .signature).lineLimit(1).minimumScaleFactor(0.8)
+                            .frame(maxWidth: .infinity, minHeight: 42)
+                            .background(Color.white.opacity(0.08)).tile(10)
+                    }.foregroundStyle(.white).accessibilityIdentifier("style."+preset.rawValue)
+                }
+            }
+        }
+    }
+    private var iconActions: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Picker("图标分类", selection: $group) {
+                ForEach(names.indices, id: \.self) { i in Text(names[i]).tag(i) }
+            }.pickerStyle(.segmented)
+            if icons.isEmpty {
+                Text("轻点图标右上角的心形即可收藏。").font(.footnote).foregroundStyle(.secondary)
+            } else {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 10) {
+                        ForEach(icons, id: \.self) { icon in
+                            ZStack(alignment: .topTrailing) {
+                                Button { draft.add(.icon, body: icon) } label: {
+                                    Text(icon).font(.system(size: 26)).foregroundStyle(.white)
+                                        .padding(.top, 8).frame(width: 65, height: 68)
+                                        .background(Color.white.opacity(0.08)).tile(12)
+                                }.accessibilityIdentifier("icon."+icon)
+                                Button {
+                                    var items = favorites
+                                    if items.contains(icon) { items.removeAll { $0 == icon } }
+                                    else { items.append(icon) }
+                                    saved = items.joined(separator: ",")
+                                } label: {
+                                    Image(systemName: favorites.contains(icon) ? "heart.fill" : "heart")
+                                        .font(.system(size: 12, weight: .medium)).frame(width: 30,height: 28)
+                                }.accessibilityLabel("收藏图标 "+icon).accessibilityIdentifier("star."+icon)
+                            }
+                        }
+                    }
+                }.scrollIndicators(.hidden)
+            }
         }
     }
     private var typography: some View {

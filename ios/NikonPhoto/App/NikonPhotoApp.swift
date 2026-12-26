@@ -7,7 +7,16 @@ import ImageCore
     var tab = 0
     var failure: String?
     var editor: Session?
+    var afterRecovery: Session?
+    var recoveryPrompt: Recovery?
     var vault: Vault?
+    func open(_ shot: Shot, project: Design? = nil) {
+        if let found = data.recoveries.first(where: { record in record.source == shot.id && (project == nil ? !data.designs.contains(where: { item in item.id == record.id }) : record.id == project?.id) }) {
+            recoveryPrompt = found
+        } else {
+            editor = Session(shot: shot, design: project, initial: project?.frame ?? Frame())
+        }
+    }
     func start() async {
         do {
             failure = nil
@@ -18,8 +27,12 @@ import ImageCore
             let args = ProcessInfo.processInfo.arguments
             if args.contains("show-import") { tab = 1 }
             if args.contains("show-recipes") { tab = 2 }
-            if args.contains("show-studio") || args.contains("show-export") || args.contains("show-templates") {
+            if ["studio", "export", "templates", "text", "icons"].contains(where: { args.contains("show-"+$0) }) {
                 try await sample()
+            }
+            if args.contains("show-recovery"), let first = data.shots.first {
+                try await service.autosave(Recovery(id: UUID(), source: first.id, name: "山湖 · 旅行手记", frame: .signature, revision: 1))
+                data = try await service.catalog()
             }
             #endif
         } catch { failure = error.localizedDescription }
@@ -44,6 +57,7 @@ struct Session: Identifiable {
     let shot: Shot
     var design: Design?
     var initial: Frame = Frame()
+    var recovery: Recovery?
 }
 extension Frame {
     static var signature: Frame {
@@ -76,6 +90,9 @@ extension Frame {
                             NavigationStack { RecipesView() }
                         }
                     }
+                    .sheet(item: $model.recoveryPrompt, onDismiss: {
+                        if let next = library.afterRecovery { library.afterRecovery = nil; library.editor = next }
+                    }) { item in RecoverySheet(item: item) }
                     .fullScreenCover(item: $model.editor) { session in Editor(session: session) }
                 } else if let message = library.failure {
                     ContentUnavailableView {
