@@ -28,8 +28,21 @@ import ImageCore
             let args = ProcessInfo.processInfo.arguments
             if args.contains("show-camera") || args.contains("show-import") || args.contains("show-review") { tab = 1 }
             if args.contains("show-cloud") || args.contains("show-recipes") { tab = 2 }
-            if ["studio", "export", "templates", "text", "icons"].contains(where: { args.contains("show-"+$0) }) {
+            if ["studio", "export", "templates", "text", "icons", "blur", "brands", "instant", "film"].contains(where: { args.contains("show-"+$0) }) {
                 try await sample()
+                if let shot = editor?.shot {
+                    let examples = ["show-blur": "暮色柔焦", "show-instant": "晴日拍立得", "show-film": "电影胶片"]
+                    for (key, title) in examples where args.contains(key) {
+                        editor?.initial = FramePresets.choices(for: shot).first { $0.name == title }?.frame ?? .signature
+                    }
+                    if args.contains("show-brands") {
+                        var example = Frame.signature
+                        var badge = Mark(kind: .icon, body: CameraEmblem.nikonBadge.rawValue)
+                        badge.size = 7
+                        example.layers = [badge]
+                        editor?.initial = example
+                    }
+                }
             }
             if args.contains("show-recovery"), let first = data.shots.first {
                 try await service.autosave(Recovery(id: UUID(), source: first.id, name: "山湖 · 旅行手记", frame: .signature, revision: 1))

@@ -1,0 +1,91 @@
+#if canImport(CoreImage)
+import Testing
+import CoreGraphics
+import Foundation
+import ImageCore
+import PhotoDomain
+
+private func splitPhoto() throws -> CGImage {
+    let context = try #require(CGContext(data: nil, width: 400, height: 300, bitsPerComponent: 8, bytesPerRow: 0,
+        space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    context.setFillColor(red: 1, green: 0, blue: 0, alpha: 1)
+    context.fill(CGRect(x: 0, y: 0, width: 200, height: 300))
+    context.setFillColor(red: 0, green: 0, blue: 1, alpha: 1)
+    context.fill(CGRect(x: 200, y: 0, width: 200, height: 300))
+    return try #require(context.makeImage())
+}
+
+private func sample(_ image: CGImage, _ x: Int, _ y: Int) throws -> [Int] {
+    let bytes = try #require(image.dataProvider?.data)
+    let p = try #require(CFDataGetBytePtr(bytes))
+    return (0..<4).map { Int(p[y * image.bytesPerRow + x * 4 + $0]) }
+}
+
+@Test func fullImageBlurAndCleanForeground() throws {
+    var frame = Frame()
+    frame.usePhotoBackground(true)
+    frame.setThickness(2000, on: .top)
+    frame[.bottom].transparent = true
+    let layout = frame.layout(400, 300)
+    let source = try splitPhoto()
+    func draw(_ width: Int) throws -> CGImage {
+        try Studio.render(source, layout: layout, frame: frame, width: width)
+    }
+    let full = try draw(520)
+    let thumb = try draw(260)
+    let sharpLeft = try sample(full, 259, 200)
+    let sharpRight = try sample(full, 260, 200)
+    #expect(sharpLeft == [255, 0, 0, 255] && sharpRight == [0, 0, 255, 255])
+    #expect(try sample(full, 260, 400)[3] == 0)
+    #expect(try sample(full, 0, 0)[3] == 255)
+    #expect(try sample(full, 515, 130)[2] > 245)
+    let blended = try sample(full, 250, 24)
+    #expect(blended[0] > 100 && blended[2] > 60 && blended[3] == 255)
+    let preview = try sample(thumb, 125, 12)
+    #expect(abs(blended[2] - preview[2]) < 18)
+    frame.backdrop?.strength = 3
+    let faint = try draw(520)
+    #expect(try sample(faint, 250, 24)[2] < 10)
+    frame.backdrop?.light = -70
+    let dark = try draw(520)
+    #expect(try sample(dark, 20, 20)[0] < 100)
+    #expect(try sample(dark, 259, 200) == sharpLeft)
+    for trim in FrameTrim.allCases {
+        frame.trim = trim
+        let decorated = try draw(520)
+        #expect(try sample(decorated, 259, 200) == sharpLeft)
+        #expect(try sample(decorated, 260, 410)[3] == 0)
+    }
+}
+
+@Test func cameraEmblemsHaveRealInkAndRotatedBounds() throws {
+    let source = try splitPhoto()
+    var frame = Frame()
+    frame.linked = true
+    frame.setThickness(2000, on: .bottom)
+    let layout = frame.layout(400, 300)
+    for item in CameraEmblem.allCases {
+        let preview = try #require(Studio.emblemPreview(item))
+        #expect(preview.width > 2 * preview.height)
+        var mark = Mark(kind: .icon, body: item.rawValue)
+        mark.size = 10
+        frame.layers = [mark]
+        let image = try Studio.render(source, layout: layout, frame: frame, width: 520)
+        let data = try #require(image.dataProvider?.data)
+        let ptr = try #require(CFDataGetBytePtr(data))
+        var ink = 0
+        for y in 375..<405 {
+            for x in 170..<350 where ptr[y * image.bytesPerRow + x * 4] < 140 { ink += 1 }
+        }
+        #expect(ink > 100)
+        mark.rotation = -90
+        mark.side = .left
+        frame.layers = [mark]
+        #expect(Studio.issues(frame, layout: layout).isEmpty)
+        let box = Studio.bounds(mark, layout: layout)
+        #expect(abs(box.width - 30) < 0.01 && box.height > 100)
+        frame.layers[0].size = 30
+        #expect(Studio.issues(frame, layout: layout)[mark.id] != nil)
+    }
+}
+#endif

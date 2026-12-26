@@ -67,6 +67,35 @@ final class LaunchTests: XCTestCase {
     }
 
     @MainActor
+    func testBlurCameraFavoritesAndTemplateTrial() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "show-studio"]
+        app.launch()
+        let blur = app.segmentedControls.buttons["照片模糊"]
+        XCTAssertTrue(blur.waitForExistence(timeout: 15))
+        blur.tap()
+        XCTAssertTrue(app.staticTexts["模糊"].waitForExistence(timeout: 5))
+        app.buttons["tool.2"].tap()
+        app.segmentedControls.buttons["相机"].tap()
+        let heart = app.buttons["star.badge.fuji"]
+        XCTAssertTrue(heart.waitForExistence(timeout: 5))
+        heart.tap()
+        app.segmentedControls.buttons["收藏"].tap()
+        let badge = app.buttons["icon.badge.fuji"]
+        XCTAssertTrue(badge.waitForExistence(timeout: 5))
+        badge.tap()
+        XCTAssertTrue(app.staticTexts["富士相机徽章"].waitForExistence(timeout: 5))
+        app.buttons["tool.4"].tap()
+        let preset = app.buttons["preset.晴日拍立得"]
+        XCTAssertTrue(preset.waitForExistence(timeout: 5))
+        preset.tap()
+        XCTAssertTrue(app.buttons["确认套用"].waitForExistence(timeout: 5))
+        app.buttons["取消"].tap()
+        app.buttons["tool.3"].tap()
+        XCTAssertTrue(app.buttons.matching(identifier: "layer.row").element(boundBy: 1).waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testStudioRecoveryAfterRelaunch() {
         let app = XCUIApplication()
         let language = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]

@@ -37,7 +37,35 @@ public struct Mark: Identifiable, Codable, Equatable, Sendable {
     public var approved = false
     public init(kind: Kind, body: String) { self.kind = kind; self.body = body }
 }
+/// Values are percentages of visual effect, independent of the preview pixel count.
+public struct PhotoBackdrop: Codable, Equatable, Sendable {
+    public var strength: Double
+    public var light: Double
+    public init(strength: Double = 55, light: Double = 0) {
+        self.strength = strength
+        self.light = light
+    }
+}
+
+public enum FrameTrim: String, Codable, CaseIterable, Sendable {
+    case lift = "lift", stripe, film, post, gold, finder, outline
+    public var name: String {
+        switch self {
+        case .lift: "浮影"
+        case .stripe: "彩带"
+        case .film: "片孔"
+        case .post: "航空信"
+        case .gold: "金线"
+        case .finder: "取景角"
+        case .outline: "白线"
+        }
+    }
+}
+
 public struct Frame: Codable, Equatable, Sendable {
+    // Optional so designs saved before photo backgrounds decode unchanged.
+    public var backdrop: PhotoBackdrop?
+    public var trim: FrameTrim?
     public var rawExposure: Double?
     public var linked = false
     public var layers = [Mark]()
@@ -56,6 +84,21 @@ public struct Frame: Codable, Equatable, Sendable {
         guard (0...5000).contains(amount), amount.isMultiple(of: 10) else { return }
         for item in EdgeSide.allCases where linked || side == item {
             self[item].thickness = amount
+        }
+    }
+    public mutating func usePhotoBackground(_ enabled: Bool) {
+        if !enabled { backdrop = nil; return }
+        backdrop = backdrop ?? PhotoBackdrop()
+        let edges = EdgeSide.allCases.filter { self[$0].enabled && self[$0].thickness > 0 }
+        if edges.isEmpty {
+            linked = true
+            for edge in EdgeSide.allCases {
+                self[edge].enabled = true
+                self[edge].transparent = false
+            }
+            setThickness(1200, on: .bottom)
+        } else if edges.allSatisfy({ self[$0].transparent }) {
+            for edge in edges { self[edge].transparent = false }
         }
     }
     public func layout(_ width: Int, _ height: Int) -> Layout {

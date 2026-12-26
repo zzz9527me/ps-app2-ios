@@ -138,7 +138,19 @@ actor Painter {
             layer.size = max(0.5, min(kind == .text ? 4.5 : 6.0, available * 0.70))
         }
         if side == .left || side == .right { layer.rotation = side == .left ? -90 : 90 }
-        if frame[side].hex == "16171A" { layer.hex = "FFFFFF" }
+        if let emblem = layer.emblem {
+            let span = side == .left || side == .right ? layout.photo.height : layout.canvas.width
+            let anchor = side == .left || side == .right ? layer.y : layer.x
+            let capacity = 2 * min(anchor, 100-anchor) * span/layout.short / emblem.aspect
+            layer.size = min(layer.size, emblem.isBadge ? 6 : 4.2, capacity * 0.92)
+        }
+        let n = Int(frame[side].hex, radix: 16) ?? 0
+        let light = (n >> 16)*299 + (n >> 8 & 255)*587 + (n & 255)*114
+        if (frame.backdrop.map { $0.light <= 0 } ?? (light < 135000)) {
+            layer.hex = "FFFFFF"
+        } else if layer.emblem == .canon {
+            layer.hex = "C82028"
+        }
         change { frame in
             if band.isEmpty {
                 frame[side].enabled = true

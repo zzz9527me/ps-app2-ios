@@ -62,6 +62,7 @@ struct Editor: View {
                 previewed = true
                 let args = ProcessInfo.processInfo.arguments
                 if args.contains("show-text") { draft.select(draft.frame.layers.first?.id) }
+                if args.contains("show-brands") { draft.select(draft.frame.layers.first?.id) }
                 if args.contains("show-icons") { draft.tool = 2 }
                 if args.contains("show-templates") { draft.tool = 4 }
                 if args.contains("show-export") { exporting = true }
@@ -210,7 +211,7 @@ struct Editor: View {
             ForEach(Array(draft.frame.layers.reversed())) { m in
                 HStack {
                     Button { draft.select(m.id) } label: {
-                        Label(m.body, systemImage: m.kind == .icon ? "sparkle" : "pencil.line")
+                        Label(m.displayName, systemImage: m.kind == .icon ? "sparkle" : "pencil.line")
                             .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                     }.foregroundStyle(draft.selected == m.id ? Color.gold : .white).accessibilityIdentifier("layer.row")
                     Menu {

@@ -80,7 +80,30 @@ struct Adjustment: View {
 struct BorderPanel: View {
     @Bindable var draft: Draft
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 9) {
+            HStack(spacing: 16) {
+                Picker("背景", selection: Binding(get: { draft.frame.backdrop != nil },
+                    set: { enabled in draft.change { $0.usePhotoBackground(enabled) } })) {
+                    Text("纯色").tag(false)
+                    Text("照片模糊").tag(true)
+                }.pickerStyle(.segmented).accessibilityIdentifier("frame.background")
+                Menu {
+                    Picker("边饰", selection: Binding(get: { draft.frame.trim },
+                        set: { trim in draft.change { $0.trim = trim } })) {
+                        Text("无").tag(FrameTrim?.none)
+                        ForEach(FrameTrim.allCases, id: \.self) { trim in
+                            Text(trim.name).tag(Optional(trim))
+                        }
+                    }
+                } label: {
+                    Label(draft.frame.trim?.name ?? "边饰", systemImage: "square.dashed")
+                        .font(.subheadline.weight(.medium)).fixedSize().frame(minHeight: 34)
+                }.accessibilityLabel("选择边饰")
+            }
+            if draft.frame.backdrop != nil {
+                effect("模糊", \.strength, 1...100)
+                effect("明暗", \.light, -90...90)
+            }
             HStack(spacing: 12) {
                 Picker("边框", selection: $draft.side) {
                     ForEach(EdgeSide.allCases, id: \.self) { Text($0.name).tag($0) }
@@ -91,24 +114,34 @@ struct BorderPanel: View {
                         .background(draft.frame.linked ? Color.gold : .white.opacity(0.08), in: Capsule())
                 }.accessibilityLabel("联动四边厚度")
             }
+            Adjustment(title: draft.frame.linked ? "四边" : "厚度", value: Binding(
+                get: { Double(draft.frame[draft.side].thickness)/100 },
+                set: { v in draft.change { $0.setThickness(Int((v*100).rounded()), on: draft.side) } }
+            ), range: 0...50, onEdit: draft.editingChanged)
             HStack {
                 Toggle("启用", isOn: draft.band(\.enabled))
                 Toggle("透明", isOn: draft.band(\.transparent))
                 Spacer()
                 Button("重置为 0%") {
-                    draft.change { $0.setThickness(Frame()[draft.side].thickness, on: draft.side) }
+                    draft.change { $0.setThickness(0, on: draft.side) }
                 }
             }.toggleStyle(.button).font(.subheadline)
-            Adjustment(title: draft.frame.linked ? "四边" : "厚度", value: Binding(
-                get: { Double(draft.frame[draft.side].thickness)/100 },
-                set: { v in draft.change { $0.setThickness(Int((v*100).rounded()), on: draft.side) } }
-            ), range: 0...50, onEdit: draft.editingChanged)
-            if !draft.frame[draft.side].transparent { Paint(hex: draft.band(\.hex)) }
+            if draft.frame.backdrop == nil && !draft.frame[draft.side].transparent {
+                Paint(hex: draft.band(\.hex))
+            }
             if draft.layout.canvas == draft.layout.photo {
                 Button("从内置模板开始") { draft.tool = 4 }.font(.subheadline.bold())
             }
-            Text("以照片短边为准 · 0–50% · 点数值精调").font(.caption).foregroundStyle(.secondary)
+            Text(draft.frame.backdrop == nil ? "以照片短边为准 · 0–50% · 点数值精调" : "模糊仅用于不透明边框，原图保持清晰。")
+                .font(.caption).foregroundStyle(.secondary)
         }
+    }
+    private func effect(_ title: String, _ key: WritableKeyPath<PhotoBackdrop, Double>,
+                        _ range: ClosedRange<Double>) -> some View {
+        Adjustment(title: title, value: Binding(
+            get: { (draft.frame.backdrop ?? PhotoBackdrop())[keyPath: key] },
+            set: { v in draft.change { $0.backdrop?[keyPath: key] = v } }
+        ), range: range, step: 1, onEdit: draft.editingChanged)
     }
 }
 
@@ -121,18 +154,23 @@ struct MarkPanel: View {
     @State private var style: LetterStyle?
     @State private var group = 0
     @AppStorage("icons.favorites") private var saved = ""
-    private let names = ["星光","几何","旅行","符号","收藏"]
-    private let groups = [["★","✦","✧","✴︎","☆","✶"],["●","◉","◎","▲","◆","■","❖","✚"],
+    private let names = ["星光","相机","几何","旅行","符号","收藏"]
+    private let groups = [["★","✦","✧","✴︎","☆","✶"],CameraEmblem.allCases.map(\.rawValue),["●","◉","◎","▲","◆","■","❖","✚"],
                           ["☀︎","☾","✈︎","☁︎","☂︎","☃︎"],["♥︎","♬","∞","©︎","®︎","✿","✎"]]
     private var favorites: [String] { saved.split(separator: ",").map(String.init) }
-    private var icons: [String] { group == 4 ? favorites : groups[group] }
+    private var icons: [String] { group == groups.count ? favorites : groups[group] }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if kind == .text { textActions } else { iconActions }
+            if kind == .text { textActions } else {
+                iconActions.onAppear { if draft.mark?.emblem != nil { group = 1 } }
+            }
             if let m = draft.mark, m.kind == kind {
                 HStack {
                     if kind == .text {
                         Button { creating = false; text = m.body; writing = true } label: { Label(m.body, systemImage: "pencil").lineLimit(1) }
+                    }
+                    if let emblem = m.emblem {
+                        Text(emblem.label).fontWeight(.semibold)
                     }
                     Spacer()
                     Button("复制") {
@@ -235,30 +273,45 @@ struct MarkPanel: View {
             }.pickerStyle(.segmented)
             if icons.isEmpty {
                 Text("轻点图标右上角的心形即可收藏。").font(.footnote).foregroundStyle(.secondary)
+            } else if group == 1 {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 7), count: 4), spacing: 8) {
+                    ForEach(icons, id: \.self) { icon in tile(icon) }
+                }
             } else {
                 ScrollView(.horizontal) {
                     HStack(spacing: 10) {
                         ForEach(icons, id: \.self) { icon in
-                            ZStack(alignment: .topTrailing) {
-                                Button { draft.add(.icon, body: icon) } label: {
-                                    Text(icon).font(.system(size: 26)).foregroundStyle(.white)
-                                        .padding(.top, 8).frame(width: 65, height: 68)
-                                        .background(Color.white.opacity(0.08)).tile(12)
-                                }.accessibilityIdentifier("icon."+icon)
-                                Button {
-                                    var items = favorites
-                                    if items.contains(icon) { items.removeAll { $0 == icon } }
-                                    else { items.append(icon) }
-                                    saved = items.joined(separator: ",")
-                                } label: {
-                                    Image(systemName: favorites.contains(icon) ? "heart.fill" : "heart")
-                                        .font(.system(size: 12, weight: .medium)).frame(width: 30,height: 28)
-                                }.accessibilityLabel("收藏图标 "+icon).accessibilityIdentifier("star."+icon)
-                            }
+                            tile(icon).frame(width: CameraEmblem(rawValue: icon) == nil ? 65 : 94)
                         }
                     }
                 }.scrollIndicators(.hidden)
             }
+        }
+    }
+    private func tile(_ icon: String) -> some View {
+        let emblem = CameraEmblem(rawValue: icon)
+        let label = emblem?.label ?? icon
+        let highlighted = draft.mark?.kind == .icon && draft.mark?.body == icon
+        return ZStack(alignment: .topTrailing) {
+            Button { draft.add(.icon, body: icon) } label: {
+                Group {
+                    if let emblem { EmblemSample(emblem: emblem).padding(.horizontal, 7) }
+                    else { Text(icon).font(.system(size: 26)).foregroundStyle(.white) }
+                }
+                .padding(.top, emblem == nil ? 8 : 16)
+                .frame(maxWidth: .infinity).frame(height: 68)
+                .background(Color.white.opacity(0.08)).tile(12)
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.gold, lineWidth: highlighted ? 1.4 : 0))
+            }.accessibilityLabel(label).accessibilityIdentifier("icon."+icon)
+            Button {
+                var items = favorites
+                if items.contains(icon) { items.removeAll { $0 == icon } }
+                else { items.append(icon) }
+                saved = items.joined(separator: ",")
+            } label: {
+                Image(systemName: favorites.contains(icon) ? "heart.fill" : "heart")
+                    .font(.system(size: 12, weight: .medium)).frame(width: 30,height: 28)
+            }.accessibilityLabel("收藏图标 "+label).accessibilityIdentifier("star."+icon)
         }
     }
     private var typography: some View {
@@ -282,5 +335,18 @@ struct MarkPanel: View {
                         step: Double = 0.1, suffix: String = "%") -> some View {
         Adjustment(title: title, value: draft.binding(path, range.lowerBound), range: range,
                    step: step, suffix: suffix, onEdit: draft.editingChanged)
+    }
+}
+
+private struct EmblemSample: View {
+    let emblem: CameraEmblem
+    @State private var image: CGImage?
+    var body: some View {
+        Color.clear.frame(height: 21).overlay {
+            if let image { Image(decorative: image, scale: 1).resizable().scaledToFit() }
+        }.task(id: emblem) {
+            let value = emblem
+            image = await Task.detached { Studio.emblemPreview(value) }.value
+        }
     }
 }

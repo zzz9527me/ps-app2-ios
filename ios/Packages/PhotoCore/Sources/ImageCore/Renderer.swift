@@ -4,7 +4,7 @@ import CoreText
 import Foundation
 import PhotoDomain
 
-private func color(_ hex: String, alpha: Double = 1) -> CGColor {
+func color(_ hex: String, alpha: Double = 1) -> CGColor {
     let n = Int(hex, radix: 16) ?? 0
     return CGColor(srgbRed: CGFloat(n >> 16)/255, green: CGFloat(n >> 8 & 255)/255,
                    blue: CGFloat(n & 255)/255, alpha: alpha)
@@ -17,6 +17,11 @@ private struct Typeset {
     var height: CGFloat = 0
     init(_ mark: Mark, _ layout: Layout) {
         let fontSize = max(1, layout.short * mark.size / 100)
+        if let emblem = mark.emblem {
+            height = fontSize
+            width = height * emblem.aspect
+            return
+        }
         var traits = CTFontSymbolicTraits()
         if mark.bold { traits.insert(.traitBold) }
         if mark.italic { traits.insert(.traitItalic) }
@@ -50,6 +55,10 @@ private struct Typeset {
         }
     }
     func draw(in ctx: CGContext, mark: Mark) {
+        if let emblem = mark.emblem {
+            emblem.draw(in: ctx, height: height, hex: mark.hex, opacity: mark.opacity)
+            return
+        }
         ctx.scaleBy(x: 1, y: -1)
         ctx.textMatrix = .identity
         for (line, span, baseline) in lines {
@@ -107,10 +116,8 @@ extension Studio {
             ctx.fill(layout.canvas)
         }
         ctx.setShouldAntialias(false)
-        for side in EdgeSide.allCases where !frame[side].transparent {
-            ctx.setFillColor(color(frame[side].hex))
-            ctx.fill(layout.band(side))
-        }
+        try FrameBackground.draw(image, frame: frame, layout: layout, in: ctx,
+                                 output: CGSize(width: width, height: height))
         ctx.interpolationQuality = .high
         ctx.saveGState()
         ctx.translateBy(x: layout.photo.minX, y: layout.photo.maxY)
