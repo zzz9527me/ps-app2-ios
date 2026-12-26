@@ -76,6 +76,15 @@ import Foundation
         XCTAssertFalse(draft.history.canUndo)
         draft.undo(true)
         XCTAssertEqual(draft.frame[.top].thickness, 1400)
+        draft.add(.text, body: "光影")
+        let withMark = draft.frame
+        let preset = try XCTUnwrap(FramePresets.choices(for: shot).first)
+        draft.apply(preset)
+        XCTAssertEqual(draft.frame, preset.frame)
+        draft.cancelTemplate()
+        XCTAssertEqual(draft.frame, withMark)
+        draft.undo()
+        XCTAssertTrue(draft.frame.layers.isEmpty)
         try await store.delete(shot)
     }
 }

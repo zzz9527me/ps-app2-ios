@@ -38,6 +38,7 @@ import PhotoDomain
 
 @Test func marksCannotEscape() {
     var frame = Frame()
+    frame.setThickness(1300, on: .bottom)
     var icon = Mark(kind: .icon, body: "★")
     icon.size = 48
     frame.layers = [icon]
@@ -45,5 +46,39 @@ import PhotoDomain
     icon.size = 3
     frame.layers = [icon]
     #expect(Studio.issues(frame, layout: frame.layout(600, 400)).isEmpty)
+}
+
+@Test func orientationPrivacyAndInvalidInputs() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let input = dir.appendingPathComponent("rotated.jpg")
+    let ctx = try #require(CGContext(data: nil, width: 80, height: 120, bitsPerComponent: 8, bytesPerRow: 0,
+        space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    let image = try #require(ctx.makeImage())
+    let dest = try #require(CGImageDestinationCreateWithURL(input as CFURL, "public.jpeg" as CFString, 1, nil))
+    let original: [CFString: Any] = [
+        kCGImagePropertyOrientation: 6,
+        kCGImagePropertyExifDictionary: [kCGImagePropertyExifFNumber: 2.8, kCGImagePropertyExifBodySerialNumber: "private"],
+        kCGImagePropertyGPSDictionary: [kCGImagePropertyGPSLatitude: 43.5, kCGImagePropertyGPSLatitudeRef: "N"]
+    ]
+    CGImageDestinationAddImage(dest, image, original as CFDictionary)
+    #expect(CGImageDestinationFinalize(dest))
+    let full = try Studio.decode(input, limit: 1000)
+    #expect(full.width == 120 && full.height == 80)
+    for keep in [true,false] {
+        let url = dir.appendingPathComponent("\(keep).jpg")
+        try Studio.write(full, to: url, jpegQuality: 94, metadataFrom: keep ? input : nil)
+        let src = try #require(CGImageSourceCreateWithURL(url as CFURL, nil))
+        let props = try #require(CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any])
+        let exif = props[kCGImagePropertyExifDictionary] as? [CFString: Any]
+        #expect(props[kCGImagePropertyGPSDictionary] == nil)
+        #expect(exif?[kCGImagePropertyExifBodySerialNumber] == nil)
+        #expect((exif?[kCGImagePropertyExifFNumber] != nil) == keep)
+        #expect(try Studio.info(url).width == 120)
+    }
+    let bad = dir.appendingPathComponent("empty.heic")
+    try Data("not an image".utf8).write(to: bad)
+    #expect(throws: (any Error).self) { try Studio.info(bad) }
 }
 #endif

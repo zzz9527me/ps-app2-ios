@@ -59,7 +59,7 @@ actor Painter {
     var rendered: Frame?
     var error: String?
     var editing = false
-    var dirty: Bool { frame != baseline || (project == nil && frame != .bare) }
+    var dirty: Bool { frame != baseline || (project == nil && baseline != Frame()) }
     var layout: PhotoDomain.Layout { frame.layout(shot.info.width, shot.info.height) }
     var mark: Mark? { frame.layers.first { $0.id == selected } }
     var ready: Bool { rendered == frame && preview?.conflicts.isEmpty == true }
@@ -110,7 +110,13 @@ actor Painter {
         }
         if side == .left || side == .right { layer.rotation = side == .left ? -90 : 90 }
         if frame[side].hex == "16171A" { layer.hex = "FFFFFF" }
-        change { $0.layers.append(layer) }
+        change { frame in
+            if band.isEmpty {
+                frame[side].enabled = true
+                if frame[side].thickness == 0 { frame.setThickness(1300, on: side) }
+            }
+            frame.layers.append(layer)
+        }
         select(layer.id)
     }
     func modify(_ edit: (inout Mark) -> Void) {

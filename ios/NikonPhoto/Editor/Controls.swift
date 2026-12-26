@@ -79,7 +79,7 @@ struct BorderPanel: View {
                 Toggle("启用", isOn: draft.band(\.enabled))
                 Toggle("透明", isOn: draft.band(\.transparent))
                 Spacer()
-                Button("默认厚度") {
+                Button("重置为 0%") {
                     draft.change { $0.setThickness(Frame()[draft.side].thickness, on: draft.side) }
                 }
             }.toggleStyle(.button).font(.subheadline)
@@ -88,6 +88,9 @@ struct BorderPanel: View {
                 set: { v in draft.change { $0.setThickness(Int((v*100).rounded()), on: draft.side) } }
             ), range: 0...50, onEdit: draft.editingChanged)
             if !draft.frame[draft.side].transparent { Paint(hex: draft.band(\.hex)) }
+            if draft.layout.canvas == draft.layout.photo {
+                Button("从内置模板开始") { draft.tool = 4 }.font(.subheadline.bold())
+            }
             Text("以照片短边为准 · 0–50% · 点数值精调").font(.caption).foregroundStyle(.secondary)
         }
     }

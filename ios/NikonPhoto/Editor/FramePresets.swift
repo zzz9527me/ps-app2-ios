@@ -16,7 +16,7 @@ enum FramePresets {
             cinema[edge].hex = "16171A"
         }
         var label = Frame()
-        label.setThickness(1600, on: .bottom)
+        for edge in EdgeSide.allCases { label.setThickness(edge == .bottom ? 1600 : 400, on: edge) }
         var title = Mark(kind: .text, body: info.camera.isEmpty ? "M E M O R I E S" : String(info.camera.prefix(24)))
         title.size = 3.7
         title.bold = true

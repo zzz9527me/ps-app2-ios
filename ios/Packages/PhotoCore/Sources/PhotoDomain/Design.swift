@@ -40,7 +40,7 @@ public struct Mark: Identifiable, Codable, Equatable, Sendable {
 public struct Frame: Codable, Equatable, Sendable {
     public var linked = false
     public var layers = [Mark]()
-    private var bands = [400, 1300, 400, 400].map { Band(thickness: $0) }
+    private var bands = Array(repeating: Band(thickness: 0), count: 4)
     public init() {}
     public static var bare: Frame {
         var result = Frame()
@@ -52,8 +52,9 @@ public struct Frame: Codable, Equatable, Sendable {
         set { bands[side.rawValue] = newValue }
     }
     public mutating func setThickness(_ amount: Int, on side: EdgeSide) {
+        guard (0...5000).contains(amount), amount.isMultiple(of: 10) else { return }
         for item in EdgeSide.allCases where linked || side == item {
-            self[item].thickness = min(5000, max(0, (amount + 5) / 10 * 10))
+            self[item].thickness = amount
         }
     }
     public func layout(_ width: Int, _ height: Int) -> Layout {

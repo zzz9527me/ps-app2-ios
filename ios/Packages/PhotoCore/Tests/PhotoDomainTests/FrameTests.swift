@@ -55,3 +55,14 @@ import PhotoDomain
     #expect(validHex("#ab02FE") == "AB02FE")
     #expect(validHex("00000x") == nil)
 }
+
+@Test func resetStartsAtZeroAndRejectsInvalidSteps() {
+    var frame = Frame()
+    #expect(frame.layout(1200, 800).canvas.size == CGSize(width: 1200, height: 800))
+    frame.setThickness(100, on: .bottom)
+    let before = frame
+    for invalid in [-1, 37, 5010, Int.max] {
+        frame.setThickness(invalid, on: .bottom)
+        #expect(frame == before)
+    }
+}

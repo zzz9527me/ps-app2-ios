@@ -64,7 +64,7 @@ struct Editor: View {
             Button("继续编辑", role: .cancel) {}
         }
         .alert(clear ? "恢复无相框状态？" : "", isPresented: $clear) {
-            Button("清空设计", role: .destructive) { draft.change { $0 = .bare }; draft.selected = nil; draft.tool = 0 }
+            Button("清空设计", role: .destructive) { draft.change { $0 = Frame() }; draft.selected = nil; draft.tool = 0 }
             Button("取消", role: .cancel) {}
         } message: { Text("清除当前边框和图层，可撤销。原片不受影响。") }
         .alert(rename ? "重命名模板" : template ? "保存模板" : "保存项目", isPresented: $naming) {

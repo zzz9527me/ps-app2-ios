@@ -27,8 +27,7 @@ struct ExportView: View {
     init(draft: Draft) {
         self.draft = draft
         let rect = draft.layout.canvas
-        let limit = min(1, sqrt(64_900_000 / (rect.width * rect.height)), 65535/max(rect.width,rect.height))
-        let width = max(1, Int(rect.width * limit))
+        let width = Int(rect.width)
         _options = State(initialValue: OutputOptions(width: width))
         _widthText = State(initialValue: String(width))
     }
@@ -68,7 +67,7 @@ struct ExportView: View {
             .safeAreaInset(edge: .bottom) {
                 if done == nil {
                     VStack(spacing: 6) {
-                        Text(valid ? summary : "尺寸无效，请减小宽度").font(.footnote.monospacedDigit())
+                        Text(valid ? summary : "尺寸超过限制，请选择较小比例或调整宽度").font(.footnote.monospacedDigit())
                         Button { generate() } label: {
                             if working { ProgressView().tint(.black) }
                             else { Text("确认生成") }

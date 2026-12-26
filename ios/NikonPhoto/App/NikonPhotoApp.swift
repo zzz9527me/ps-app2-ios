@@ -48,6 +48,7 @@ struct Session: Identifiable {
 extension Frame {
     static var signature: Frame {
         var frame = Frame()
+        for edge in EdgeSide.allCases { frame.setThickness(edge == .bottom ? 1300 : 400, on: edge) }
         var title = Mark(kind: .text, body: "A L P E N G L O W")
         title.font = "Georgia"
         title.size = 4.6
