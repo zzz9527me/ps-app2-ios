@@ -73,7 +73,7 @@ public enum Studio {
                                                                 options as CFDictionary) else {
             throw StudioError("解码失败，请检查照片是否完整。")
         }
-        if image.colorSpace?.usesITUR_2100TF == true {
+        if String(describing: image.colorSpace?.name).localizedCaseInsensitiveContains("2100") {
             let ci = CIImage(cgImage: image, options: [.toneMapHDRtoSDR: true])
             guard let sdr = CIContext().createCGImage(ci, from: ci.extent, format: .RGBA8,
                                    colorSpace: CGColorSpace(name: CGColorSpace.displayP3)!) else {
