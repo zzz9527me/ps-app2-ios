@@ -191,8 +191,10 @@ struct ShotDetail: View {
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     Text("\(shot.info.format)   ·   \(shot.info.dimensions)   ·   \(ByteCountFormatter.string(fromByteCount: Int64(shot.bytes), countStyle: .file))")
-                    ForEach([shot.info.camera, shot.info.lens, shot.info.exposure, shot.info.date, shot.info.profile].indices, id: \.self) { i in
-                        let value = [shot.info.camera, shot.info.lens, shot.info.exposure, shot.info.date, shot.info.profile][i]
+                    let details = [shot.info.camera, shot.info.lens, shot.info.exposure, shot.info.date,
+                                   shot.info.profile == "未标记" ? "色彩配置未标记，请核对预览颜色" : shot.info.profile]
+                    ForEach(details.indices, id: \.self) { i in
+                        let value = details[i]
                         if !value.isEmpty { Text(value) }
                     }
                 }.foregroundStyle(.secondary).font(.subheadline)

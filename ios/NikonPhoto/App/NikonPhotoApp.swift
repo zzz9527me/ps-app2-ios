@@ -18,7 +18,9 @@ import ImageCore
             let args = ProcessInfo.processInfo.arguments
             if args.contains("show-import") { tab = 1 }
             if args.contains("show-recipes") { tab = 2 }
-            if args.contains("show-studio") { try await sample() }
+            if args.contains("show-studio") || args.contains("show-export") || args.contains("show-templates") {
+                try await sample()
+            }
             #endif
         } catch { failure = error.localizedDescription }
     }

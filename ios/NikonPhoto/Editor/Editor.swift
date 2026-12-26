@@ -19,6 +19,9 @@ struct Editor: View {
     @State private var notice: String?
     @State private var rename = false
     @State private var clear = false
+    #if DEBUG && targetEnvironment(simulator)
+    @State private var previewed = false
+    #endif
     private let tools = [("边框","rectangle.inset.filled"),("文字","textformat"),("图标","sparkle"),
                          ("图层","square.3.layers.3d"),("模板","square.grid.2x2")]
     init(session: Session) { _draft = State(initialValue: Draft(session)) }
@@ -42,7 +45,17 @@ struct Editor: View {
             }
         }
         .background(Color.night.ignoresSafeArea())
-        .task(id: draft.frame) { await draft.draw() }
+        .task(id: draft.frame) {
+            await draft.draw()
+            #if DEBUG && targetEnvironment(simulator)
+            if draft.ready && !previewed {
+                previewed = true
+                let args = ProcessInfo.processInfo.arguments
+                if args.contains("show-templates") { draft.tool = 4 }
+                if args.contains("show-export") { exporting = true }
+            }
+            #endif
+        }
         .sheet(isPresented: $exporting) { ExportView(draft: draft) }
         .message($d.error)
         .confirmationDialog("离开相框编辑器？", isPresented: $exit, titleVisibility: .visible) {
@@ -172,6 +185,7 @@ struct Editor: View {
     }
     private var templates: some View {
         VStack(spacing: 12) {
+            if draft.pending == nil { PresetStrip(draft: draft) }
             Button("将当前设计存为模板") { requestName(asTemplate: true) }
                 .disabled(!draft.ready || draft.pending != nil).buttonStyle(.bordered)
             ForEach(library.data.designs.filter { $0.source == nil }) { item in

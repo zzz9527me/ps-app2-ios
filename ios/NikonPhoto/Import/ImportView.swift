@@ -93,7 +93,7 @@ struct ImportView: View {
         }
         .confirmationDialog("导入 \(jobs.count) 张照片？", isPresented: $confirm, titleVisibility: .visible) {
             Button(album && jobs.first?.url != nil ? "存入 App 和系统相册" : "存入 App") { start() }
-            Button("取消", role: .cancel) { jobs = [] }
+            Button("取消", role: .cancel) { if jobs.allSatisfy({ $0.status == "等待导入" }) { jobs = [] } }
         } message: { Text("按文件内容去重，保留原文件。") }
         .message($error)
     }
@@ -124,7 +124,9 @@ struct ImportView: View {
                 Text("已入库 \(successes) / \(jobs.count)").font(.headline).monospacedDigit()
                 Spacer()
                 if running { Button("停止") { work?.cancel() } }
-                else if jobs.contains(where: { !$0.done }) { Button("重试未完成项") { start() } }
+                else if jobs.contains(where: { !$0.done }) {
+                    Button(jobs.allSatisfy { $0.status == "等待导入" } ? "开始导入" : "重试未完成项") { confirm = true }
+                }
             }
             ProgressView(value: Double(jobs.filter(\.done).count), total: Double(max(1,jobs.count)))
             ScrollView {

@@ -97,13 +97,14 @@ struct MarkPanel: View {
     @Bindable var draft: Draft
     let kind: Mark.Kind
     @State private var text = ""
+    @State private var creating = false
     @State private var writing = false
     private let shapes = ["★","✦","✧","●","◉","◎","✚","❖","▲","◆","■","✳","♥","☀︎","☾","✈︎","♬","∞","©","®"]
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if kind == .text {
                 HStack {
-                    Button { draft.add(.text, body: "我的落款"); text = "我的落款"; writing = true } label: {
+                    Button { creating = true; text = ""; writing = true } label: {
                         Label("新增文字", systemImage: "plus")
                     }.buttonStyle(.bordered)
                     if !draft.shot.info.exposure.isEmpty { Button("拍摄参数") { draft.add(.text, body: draft.shot.info.exposure) } }
@@ -124,7 +125,7 @@ struct MarkPanel: View {
             if let m = draft.mark, m.kind == kind {
                 HStack {
                     if kind == .text {
-                        Button { text = m.body; writing = true } label: { Label(m.body, systemImage: "pencil").lineLimit(1) }
+                        Button { creating = false; text = m.body; writing = true } label: { Label(m.body, systemImage: "pencil").lineLimit(1) }
                     }
                     Spacer()
                     Button("复制") {
@@ -164,7 +165,11 @@ struct MarkPanel: View {
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) { Button("取消") { writing = false } }
                         ToolbarItem(placement: .confirmationAction) {
-                            Button("完成") { draft.modify { $0.body = text }; writing = false }.disabled(text.isEmpty || text.count > 500)
+                            Button("完成") {
+                                if creating { draft.add(.text, body: text) }
+                                else { draft.modify { $0.body = text } }
+                                writing = false
+                            }.disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || text.count > 500)
                         }
                     }
             }.presentationDetents([.medium, .large])

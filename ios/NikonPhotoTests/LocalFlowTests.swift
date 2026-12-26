@@ -1,5 +1,6 @@
 import XCTest
 import SwiftData
+import PhotoDomain
 import Foundation
 @testable import NikonPhoto
 
@@ -21,6 +22,19 @@ import Foundation
         let editor = Draft(Session(shot: shot, initial: .signature))
         await editor.draw()
         XCTAssertTrue(editor.ready)
+        for builtIn in FramePresets.choices(for: shot) {
+            let proposed = try await editor.painter.draw(builtIn.frame, maxPixels: 420)
+            XCTAssertTrue(proposed.conflicts.isEmpty, builtIn.name)
+        }
+        var note = PhotoDomain.Recipe()
+        note.name = "晚霞"
+        note.cover = shot.id
+        try await store.save(note)
+        let notes = try await store.catalog()
+        XCTAssertEqual(notes.recipes.first, note)
+        try await store.save(note, remove: true)
+        let removed = try await store.catalog()
+        XCTAssertTrue(removed.recipes.isEmpty)
         let project = Design(name: "测试相框", source: shot.id, frame: editor.frame, ratio: 1.5)
         try await store.save(project, image: editor.preview?.image)
         let saved = try await store.catalog()

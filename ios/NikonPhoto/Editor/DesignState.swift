@@ -98,7 +98,7 @@ actor Painter {
     }
     func select(_ id: UUID?) {
         selected = id
-        if let mark { tool = mark.kind == .text ? 1 : 2 }
+        if let mark { side = mark.side; tool = mark.kind == .text ? 1 : 2 }
     }
     func add(_ kind: Mark.Kind, body: String) {
         var layer = Mark(kind: kind, body: body)
