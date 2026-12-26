@@ -6,7 +6,22 @@ enum FramePresets {
         if result.last != motif.catalog.group { result.append(motif.catalog.group) }
     } + ["光影", "胶片", "画册", "经典"]
 
+    static func chosenFrame(_ index: Int, for shot: Shot) -> Frame {
+        let offset = index - originalCount
+        if FrameMotif.allCases.indices.contains(offset) {
+            return CollectionFrame.make(FrameMotif.allCases[offset], info: shot.info)
+        }
+        return originals(for: shot)[index].frame
+    }
+    private static let originalCount = 14
     static func choices(for shot: Shot) -> [Design] {
+        let info = shot.info
+        return originals(for: shot) + FrameMotif.allCases.map { motif in
+            Design(name: motif.catalog.name, source: nil, frame: CollectionFrame.make(motif, info: info),
+                   ratio: Double(info.width)/Double(info.height), category: motif.catalog.group)
+        }
+    }
+    private static func originals(for shot: Shot) -> [Design] {
         let info = shot.info
         func design(_ name: String, _ frame: Frame, _ group: String = "经典") -> Design {
             Design(name: name, source: nil, frame: frame, ratio: Double(info.width)/Double(info.height), category: group)
@@ -103,9 +118,7 @@ enum FramePresets {
             design("电影胶片", film, "胶片"), design("旅行信笺", mail, "胶片"), design("樱粉留影", rose, "胶片"),
             design("黑金典藏", gilded, "画册"), design("雾蓝取景", blue, "画册"),
             design("森林日记", forest, "画册"), design("侧栏画册", folio, "画册")
-        ] + FrameMotif.allCases.map { motif in
-            design(motif.catalog.name, CollectionFrame.make(motif, info: info), motif.catalog.group)
-        }
+        ]
     }
 }
 
@@ -176,7 +189,10 @@ struct PresetLibrary: View {
     @State private var filter = "全部"
     private var starred: [String] { favorites.split(separator: ",").map(String.init) }
     private var indices: [Int] {
-        designs.indices.filter { index in
+        // Keep stable indices for batch selection while presenting the new collections first.
+        let order = designs.indices.filter { designs[$0].frame.motif != nil }
+                  + designs.indices.filter { designs[$0].frame.motif == nil }
+        return order.filter { index in
             let item = designs[index]
             let inGroup = filter == "全部" || filter == item.category ||
                 (filter == "收藏" && starred.contains(item.presetKey))
@@ -274,7 +290,7 @@ struct PresetButton: View {
                         .padding(.leading, starred == nil ? 0 : 10)
                         .padding(.trailing, starred == nil ? 0 : 40)
                 }.contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityIdentifier("preset."+design.name)
+            }.buttonStyle(.plain).accessibilityIdentifier((starred == nil ? "preset." : "catalog.") + design.name)
             if let starred, let toggle {
                 Button(action: toggle) {
                     Image(systemName: starred ? "heart.fill" : "heart")

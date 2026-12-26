@@ -217,7 +217,7 @@ struct BatchView: View {
         plan.name = template?.name ?? FramePresets.choices(for: first)[preset].name
         plan.templateID = template?.id
         plan.rows = photos.filter { selected.contains($0.id) }.map { shot in
-            BatchTarget(shot: shot, frame: template?.frame ?? FramePresets.choices(for: shot)[preset].frame)
+            BatchTarget(shot: shot, frame: template?.frame ?? FramePresets.chosenFrame(preset, for: shot))
         }
         prepare(Array(plan.rows.indices))
     }

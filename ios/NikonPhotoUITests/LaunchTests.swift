@@ -117,12 +117,12 @@ final class LaunchTests: XCTestCase {
         XCTAssertTrue(star.waitForExistence(timeout: 6))
         star.tap()
         app.buttons["presets.group.收藏"].tap()
-        XCTAssertTrue(app.buttons["preset.五色圆点"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["catalog.五色圆点"].waitForExistence(timeout: 4))
         app.buttons["presets.group.全部"].tap()
         let search = app.textFields["preset.search"]
         search.tap()
         search.typeText("EXIF")
-        let first = app.buttons["preset.光圈手记"]
+        let first = app.buttons["catalog.光圈手记"]
         XCTAssertTrue(first.waitForExistence(timeout: 5))
         first.tap()
         XCTAssertTrue(app.buttons["确认套用"].waitForExistence(timeout: 6))

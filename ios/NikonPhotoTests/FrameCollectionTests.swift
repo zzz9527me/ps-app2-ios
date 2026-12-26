@@ -23,7 +23,11 @@ import ImageCore
         let encoded = try JSONEncoder().encode(choices)
         XCTAssertEqual(try JSONDecoder().decode([Design].self, from: encoded), choices)
         XCTAssertEqual(Set(choices.compactMap(\.category)), Set(FramePresets.groups))
-        for design in choices {
+        for (index, design) in choices.enumerated() {
+            let batch = FramePresets.chosenFrame(index, for: shot)
+            XCTAssertEqual(batch.motif, design.frame.motif)
+            XCTAssertEqual(batch.layers.map(\.body), design.frame.layers.map(\.body))
+            XCTAssertEqual(batch.layout(2400,1600).canvas, design.frame.layout(2400,1600).canvas)
             for (w,h) in [(2400,1600), (1600,2400), (1200,1200), (900,1600), (3600,1200)] {
                 let layout = design.frame.layout(w,h)
                 XCTAssertTrue(Studio.issues(design.frame, layout: layout).isEmpty, "\(design.name) \(w)x\(h)")

@@ -11,7 +11,7 @@ enum CollectionFrame {
             let clean = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
             return clean.isEmpty ? fallback : String(clean.prefix(count))
         }
-        let camera = cleaned(info.camera, fallback: info.format, max: 19)
+        let camera = cleaned(info.camera, fallback: "PHOTO  /  " + info.format, max: 19)
         let exposure = cleaned(info.exposure, fallback: info.dimensions + " px", max: 40)
         let date = cleaned(info.date, fallback: "PHOTO DIARY", max: 10).replacingOccurrences(of: ":", with: ".")
         func line(_ body: String, _ font: String, _ size: Double, _ hex: String, y: Double = 50,
@@ -57,14 +57,14 @@ enum CollectionFrame {
             let brand = CameraEmblem.allCases.first { !$0.isBadge && info.camera.localizedCaseInsensitiveContains($0.word) }
             var title = line(brand?.rawValue ?? camera, heavy, 3.5, white, x: 18)
             if brand != nil { title.kind = .icon }
-            else { title.body = String(camera.prefix(10)) }
+            else { title.body = info.camera.isEmpty ? info.format : String(camera.prefix(10)) }
             return frame(white, 0, bottom: 1370, [
                 title, line(String(exposure.prefix(36)), mono, 2.25, ink, x: 68)])
         case .ruler:
             return frame("292D30", 340, right: 1300, [
                 line(camera + "   /   " + String(exposure.prefix(24)), mono, 2.3, white, x: 65, on: .right)])
         case .target:
-            return frame("191B20", 760, bottom: 1360, [line(camera, heavy, 4, white, spacing: 0.1)])
+            return frame("191B20", 760, bottom: 1360, [line(camera, heavy, 3.7, white, spacing: 0.06)])
         case .time:
             return frame("211B1F", 420, bottom: 1220, [line(date, mono, 4.6, "FF9D55", x: 76)])
         case .dots:
