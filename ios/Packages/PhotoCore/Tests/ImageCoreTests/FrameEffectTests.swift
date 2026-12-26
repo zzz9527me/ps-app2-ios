@@ -58,6 +58,36 @@ private func sample(_ image: CGImage, _ x: Int, _ y: Int) throws -> [Int] {
     }
 }
 
+@Test func collectionArtIsClippedAndPaletteUsesCurrentPhoto() throws {
+    var frame = Frame()
+    frame.linked = true
+    frame.setThickness(1800, on: .bottom)
+    frame[.top].transparent = true
+    let source = try splitPhoto()
+    let layout = frame.layout(400, 300)
+    let width = Int(layout.canvas.width)
+    for item in FrameMotif.allCases {
+        frame.motif = item
+        let render = try Studio.render(source, layout: layout, frame: frame, width: width)
+        #expect(try sample(render, 6, 6)[3] == 0)
+        #expect(try sample(render, 120, 120) == [255,0,0,255])
+        #expect(try sample(render, 380, 120) == [0,0,255,255])
+    }
+    frame.motif = .dots
+    let chips = try Studio.render(source, layout: layout, frame: frame, width: width)
+    let left = try sample(chips, width/2-66, 381)
+    let right = try sample(chips, width/2+66, 381)
+    #expect(left[2] > 240 && left[0] < 15)
+    #expect(right[0] > 240 && right[2] < 15)
+    let green = try #require(CGContext(data: nil, width: 24, height: 24, bitsPerComponent: 8, bytesPerRow: 0,
+        space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    green.setFillColor(red: 0,green: 1,blue: 0,alpha: 1)
+    green.fill(CGRect(x: 0,y: 0,width: 24,height: 24))
+    let other = try #require(green.makeImage())
+    let recolored = try Studio.render(other, layout: layout, frame: frame, width: width)
+    #expect(try sample(recolored, width/2-66, 381)[1] > 245)
+}
+
 @Test func cameraEmblemsHaveRealInkAndRotatedBounds() throws {
     let source = try splitPhoto()
     var frame = Frame()

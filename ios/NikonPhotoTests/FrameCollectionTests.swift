@@ -11,8 +11,17 @@ import ImageCore
         let store = try await Vault.open()
         let (shot, _) = try await store.ingest(source, name: "sample.jpg")
         let choices = FramePresets.choices(for: shot)
-        XCTAssertEqual(Set(choices.map(\.name)).count, 14)
-        XCTAssertEqual(choices.filter { $0.frame.backdrop != nil }.count, 2)
+        XCTAssertEqual(Set(choices.map(\.name)).count, 64)
+        XCTAssertEqual(Set(choices.map(\.presetKey)).count, 64)
+        XCTAssertEqual(choices.prefix(14).filter { $0.frame.backdrop != nil }.count, 2)
+        XCTAssertEqual(choices.compactMap(\.frame.motif), FrameMotif.allCases)
+        XCTAssertEqual(choices.filter { $0.matchesPreset("取色 色卡") }.count, 5)
+        XCTAssertEqual(choices.filter { $0.matchesPreset("胶带") }.first?.name, "胶带时光")
+        for g in FramePresets.groups.prefix(10) {
+            XCTAssertEqual(choices.filter { $0.category == g }.count, 5)
+        }
+        let encoded = try JSONEncoder().encode(choices)
+        XCTAssertEqual(try JSONDecoder().decode([Design].self, from: encoded), choices)
         XCTAssertEqual(Set(choices.compactMap(\.category)), Set(FramePresets.groups))
         for design in choices {
             for (w,h) in [(2400,1600), (1600,2400), (1200,1200), (900,1600), (3600,1200)] {
@@ -21,6 +30,11 @@ import ImageCore
             }
         }
         let draft = Draft(Session(shot: shot))
+        for design in choices.dropFirst(14) {
+            let output = try await draft.painter.export(design.frame, options: OutputOptions(jpeg: false, width: 360))
+            defer { try? FileManager.default.removeItem(at: output) }
+            XCTAssertEqual(try Studio.info(output).width, 360)
+        }
         let preset = try XCTUnwrap(choices.first { $0.frame.trim == .lift })
         draft.apply(preset)
         draft.cancelTemplate()

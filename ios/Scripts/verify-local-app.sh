@@ -56,10 +56,21 @@ python3 ios/Scripts/check_project.py "$RUNNER_TEMP/native.json" "$RUNNER_TEMP/co
 xcodebuild "${args[@]}" build
 xcrun simctl bootstatus "$id" -b
 xcrun simctl install "$id" "$derived/Build/Products/Debug-iphonesimulator/NikonPhoto.app"
-for screen in home import recipes studio gallery templates brands blur milk instant film mail rose gold finder forest folio export text icons batch recovery review camera cloud; do
+for screen in home import recipes studio gallery templates library brands blur instant film export text icons batch recovery review camera cloud; do
   xcrun simctl launch --terminate-running-process "$id" com.example.NikonPhoto -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN "show-$screen"
   sleep 5
   xcrun simctl io "$id" screenshot "$out/$screen.png"
 done
+xcrun simctl launch --terminate-running-process "$id" com.example.NikonPhoto -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN show-collection
+proofs="$(xcrun simctl get_app_container "$id" com.example.NikonPhoto data)/tmp/FrameProofs"
+for attempt in {1..60}; do
+    if [[ -f "$proofs/complete" ]]; then break; fi
+    sleep 1
+done
+test -f "$proofs/complete"
+mkdir -p "$out/frames"
+cp "$proofs"/*.jpg "$out/frames/"
+test "$(find "$out/frames" -name '*.jpg' | wc -l | tr -d ' ')" = 64
+echo "Verified 64 simulator renders"
 xcrun simctl uninstall "$id" com.example.NikonPhoto
 xcodebuild "${args[@]}" -parallel-testing-enabled NO -only-testing:NikonPhotoTests -only-testing:NikonPhotoUITests test

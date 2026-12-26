@@ -33,12 +33,27 @@ import ImageCore
                             "show-gold": "黑金典藏", "show-finder": "雾蓝取景", "show-forest": "森林日记",
                             "show-folio": "侧栏画册"]
             let example = args.compactMap { examples[$0] }.first
-            let editorScreens = ["studio", "export", "templates", "text", "icons", "brands"]
+            let editorScreens = ["studio", "export", "templates", "text", "icons", "brands", "library", "collection"]
             if example != nil || editorScreens.contains(where: { args.contains("show-"+$0) }) {
                 try await sample()
                 if let shot = editor?.shot {
                     if let example {
                         editor?.initial = FramePresets.choices(for: shot).first { $0.name == example }?.frame ?? .signature
+                    }
+                    if args.contains("show-collection") {
+                        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("FrameProofs")
+                        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                        let painter = Painter(shot)
+                        let designs = FramePresets.choices(for: shot)
+                        try await Task.detached {
+                            for (i, design) in designs.enumerated() {
+                                let proof = try await painter.draw(design.frame, maxPixels: 960)
+                                if !proof.conflicts.isEmpty { throw StudioError(design.name) }
+                                let path = folder.appendingPathComponent(String(format: "%02d.jpg", i+1))
+                                try Studio.write(proof.image, to: path, jpegQuality: 96, metadataFrom: nil)
+                            }
+                            try Data().write(to: folder.appendingPathComponent("complete"))
+                        }.value
                     }
                     if args.contains("show-brands") {
                         var example = Frame.signature

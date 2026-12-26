@@ -88,6 +88,11 @@ struct BorderPanel: View {
                     Text("照片模糊").tag(true)
                 }.pickerStyle(.segmented).accessibilityIdentifier("frame.background")
                 Menu {
+                    if let motif = draft.frame.motif {
+                        Button("移除「\(motif.catalog.name)」主题装饰", systemImage: "minus.circle") {
+                            draft.change { $0.motif = nil }
+                        }
+                    }
                     Picker("边饰", selection: Binding(get: { draft.frame.trim },
                         set: { trim in draft.change { $0.trim = trim } })) {
                         Text("无").tag(FrameTrim?.none)

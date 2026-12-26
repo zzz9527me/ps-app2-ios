@@ -64,7 +64,7 @@ struct Editor: View {
                 if args.contains("show-text") { draft.select(draft.frame.layers.first?.id) }
                 if args.contains("show-brands") { draft.select(draft.frame.layers.first?.id) }
                 if args.contains("show-icons") { draft.tool = 2 }
-                if args.contains("show-templates") { draft.tool = 4 }
+                if args.contains("show-templates") || args.contains("show-library") { draft.tool = 4 }
                 if args.contains("show-export") { exporting = true }
             }
             #endif

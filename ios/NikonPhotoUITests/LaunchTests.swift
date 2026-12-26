@@ -103,6 +103,34 @@ final class LaunchTests: XCTestCase {
     }
 
     @MainActor
+    func testFrameLibrarySearchFavoriteAndTrial() {
+        let app = isolatedApp()
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "show-templates"]
+        app.launch()
+        let all = app.buttons["presets.all"]
+        XCTAssertTrue(all.waitForExistence(timeout: 15))
+        all.tap()
+        let group = app.buttons["presets.group.取色"]
+        XCTAssertTrue(group.waitForExistence(timeout: 6))
+        group.tap()
+        let star = app.buttons["favorite.五色圆点"]
+        XCTAssertTrue(star.waitForExistence(timeout: 6))
+        star.tap()
+        app.buttons["presets.group.收藏"].tap()
+        XCTAssertTrue(app.buttons["preset.五色圆点"].waitForExistence(timeout: 4))
+        app.buttons["presets.group.全部"].tap()
+        let search = app.textFields["preset.search"]
+        search.tap()
+        search.typeText("EXIF")
+        let first = app.buttons["preset.光圈手记"]
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        first.tap()
+        XCTAssertTrue(app.buttons["确认套用"].waitForExistence(timeout: 6))
+        app.buttons["取消"].tap()
+        XCTAssertTrue(app.buttons["export.frame"].wait(for: \.isEnabled, toEqual: true, timeout: 6))
+    }
+
+    @MainActor
     func testStudioRecoveryAfterRelaunch() {
         let app = isolatedApp()
         let language = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]

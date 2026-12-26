@@ -40,6 +40,13 @@ enum FrameBackground {
                 ctx.fill(layout.band(edge))
             }
         }
+        if let motif = frame.motif {
+            try Task.checkCancellation()
+            ctx.saveGState()
+            ctx.setShouldAntialias(true)
+            Artwork(ctx, layout).paint(motif, image: image)
+            ctx.restoreGState()
+        }
         if let trim = frame.trim {
             ctx.setShouldAntialias(true)
             decorate(trim, layout, in: ctx)

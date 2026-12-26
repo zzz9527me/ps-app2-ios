@@ -8,6 +8,9 @@ struct BatchView: View {
     @State private var plan: BatchPlan
     @State private var selected = Set<String>()
     @State private var preset = 0
+    @State private var browsing = false
+    @State private var builtIns: [Design] = []
+    @State private var samplePainter: Painter?
     @State private var template: Design?
     @State private var previews = [UUID: CGImage]()
     @State private var editing: BatchTarget?
@@ -74,7 +77,6 @@ struct BatchView: View {
     }
     @ViewBuilder private var selection: some View {
         if let first = photos.first {
-            let choices = FramePresets.choices(for: first)
             let saved = library.data.designs.filter { $0.source == nil }
             HStack {
                 SectionTitle("选择模板")
@@ -94,9 +96,26 @@ struct BatchView: View {
                     Button("换成内置") { self.template = nil }
                 }.padding(12).background(Color.panel).tile(16)
             } else {
-                Picker("内置模板", selection: $preset) {
-                    ForEach(choices.indices, id: \.self) { i in Text(choices[i].name).tag(i) }
-                }.pickerStyle(.segmented)
+                Button { browsing = true } label: {
+                    HStack {
+                        if builtIns.indices.contains(preset) { Text(builtIns[preset].name).foregroundStyle(.white) }
+                        Spacer()
+                        Text("全部 \(builtIns.count)")
+                        Image(systemName: "chevron.right")
+                    }.padding(15).background(Color.panel).tile(14)
+                }
+                .accessibilityIdentifier("batch.presets")
+                .onAppear {
+                    if builtIns.isEmpty {
+                        builtIns = FramePresets.choices(for: first)
+                        samplePainter = Painter(first)
+                    }
+                }
+                .sheet(isPresented: $browsing) {
+                    if let samplePainter {
+                        PresetLibrary(painter: samplePainter, designs: builtIns) { preset = $0 }
+                    }
+                }
             }
             HStack {
                 SectionTitle("选择照片", selected.count)

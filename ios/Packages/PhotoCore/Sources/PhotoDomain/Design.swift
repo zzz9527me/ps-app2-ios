@@ -66,6 +66,7 @@ public struct Frame: Codable, Equatable, Sendable {
     // Optional so designs saved before photo backgrounds decode unchanged.
     public var backdrop: PhotoBackdrop?
     public var trim: FrameTrim?
+    public var motif: FrameMotif?
     public var rawExposure: Double?
     public var linked = false
     public var layers = [Mark]()

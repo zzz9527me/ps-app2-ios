@@ -32,6 +32,19 @@ import PhotoDomain
     #expect(edit.backdrop == nil && edit.trim == .lift)
 }
 
+@Test func allCollectionIdentifiersRoundTrip() throws {
+    let items = FrameMotif.allCases
+    #expect(items.count == 50)
+    #expect(Set(items.map { $0.catalog.name }).count == 50)
+    #expect(Set(items.map { $0.catalog.group }).count == 10)
+    for item in items {
+        var current = Frame()
+        current.motif = item
+        let blob = try JSONEncoder().encode(current)
+        #expect(try JSONDecoder().decode(Frame.self, from: blob) == current)
+    }
+}
+
 @Test func emptyFrameGainsVisiblePhotoEdges() {
     for start in [Frame(), Frame.bare] {
         var frame = start
