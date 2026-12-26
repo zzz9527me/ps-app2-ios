@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 public func validHex(_ input: String) -> String? {
     var value = input.trimmingCharacters(in: .whitespacesAndNewlines)
