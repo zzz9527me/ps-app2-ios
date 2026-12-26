@@ -25,7 +25,7 @@ read_key() { /usr/libexec/PlistBuddy -c "Print :$1" "$info"; }
 [[ "$(read_key MinimumOSVersion)" == 18.0 ]]
 binary="$app/$(read_key CFBundleExecutable)"
 test -x "$binary"
-xcrun lipo -verify_arch arm64 "$binary"
+xcrun lipo "$binary" -verify_arch arm64
 xcrun vtool -show-build "$binary"
 test ! -e "$app/embedded.mobileprovision"
 for language in en zh-Hans; do
