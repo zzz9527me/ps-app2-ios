@@ -164,6 +164,38 @@ struct CameraView: View {
     private var bytes: Int64 { browser.picked.reduce(0) { $0 + Int64($1.size) } }
     var body: some View {
         NavigationStack {
+            content
+            .navigationTitle("Z50II 无线直连").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("完成") { dismiss() }.disabled(browser.busy)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    if browser.session != nil {
+                        Button(browser.busy ? "停止" : "断开") { browser.disconnect("已断开。已入库的照片会保留。") }
+                    }
+                }
+            }
+            .safeAreaInset(edge: .bottom) {
+                if !browser.selected.isEmpty && !browser.busy {
+                    Button("确认导入 \(browser.selected.count) 张  ·  \(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))") { confirm = true }
+                        .buttonStyle(Primary()).padding(16).background(.thinMaterial)
+                }
+            }
+            .sheet(item: $preview) { photo in showPreview(photo) }
+            .confirmationDialog("从此相机下载原文件？", isPresented: $confirm, titleVisibility: .visible) {
+                Button("导入 \(browser.selected.count) 张") {
+                    browser.transfer(browser.picked, album: album, library: library)
+                    album = false
+                }
+            } message: {
+                Text(album ? "新片将另存系统相册，原片可能含位置。请保持在前台，不要更换存储卡。" : "仅保存到 App。请保持在前台，不要更换存储卡。")
+            }
+            .onChange(of: phase, phaseChanged)
+            .onDisappear { nearby.stop(); browser.disconnect() }
+        }.interactiveDismissDisabled(browser.busy)
+    }
+    private var content: some View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     if let device = browser.device { connected(device) }
@@ -187,20 +219,8 @@ struct CameraView: View {
                 }.page().padding(.top, 10)
             }
             .background(Color.night.ignoresSafeArea())
-            .navigationTitle("Z50II 无线直连").navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("完成") { dismiss() }.disabled(browser.busy)
-                }
-                if browser.session != nil { Button(browser.busy ? "停止" : "断开") { browser.disconnect("已断开。已入库的照片会保留。") } }
-            }
-            .safeAreaInset(edge: .bottom) {
-                if !browser.selected.isEmpty && !browser.busy {
-                    Button("确认导入 \(browser.selected.count) 张  ·  \(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))") { confirm = true }
-                        .buttonStyle(Primary()).padding(16).background(.thinMaterial)
-                }
-            }
-            .sheet(item: $preview) { photo in
+    }
+    private func showPreview(_ photo: PTPPhoto) -> some View {
                 VStack {
                     if let data = browser.thumbs[photo.id], let image = UIImage(data: data) {
                         Image(uiImage: image).resizable().scaledToFit()
@@ -209,23 +229,15 @@ struct CameraView: View {
                     Text("机身缩略图  ·  \(photo.width) × \(photo.height) px 原片").font(.footnote)
                     Button("完成") { preview = nil }.padding()
                 }.padding()
-            }
-            .confirmationDialog("从此相机下载原文件？", isPresented: $confirm, titleVisibility: .visible) {
-                Button("导入 \(browser.selected.count) 张") {
-                    browser.transfer(browser.picked, album: album, library: library)
-                    album = false
-                }
-            } message: {
-                Text(album ? "新片将另存系统相册，原片可能含位置。请保持在前台，不要更换存储卡。" : "仅保存到 App。请保持在前台，不要更换存储卡。")
-            }
-            .onChange(of: phase) { _, p in
-                if p == .background {
-                    nearby.stop()
-                    if browser.session != nil { confirm = false; browser.disconnect("已暂停。请重新连接并选择未完成的照片。") }
-                }
-            }
-            .onDisappear { nearby.stop(); browser.disconnect() }
-        }.interactiveDismissDisabled(browser.busy)
+    }
+
+    private func phaseChanged(_ previous: ScenePhase, _ current: ScenePhase) {
+        guard current == .background else { return }
+        nearby.stop()
+        if browser.session != nil {
+            confirm = false
+            browser.disconnect("已暂停。请重新连接并选择未完成的照片。")
+        }
     }
 
     private var setup: some View {
