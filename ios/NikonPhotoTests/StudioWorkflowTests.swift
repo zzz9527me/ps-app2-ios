@@ -65,4 +65,26 @@ import ImageCore
         XCTAssertEqual(used.category, "山水")
         XCTAssertEqual(used.starred, true)
     }
+
+    func testImportHistoryIsIndependentOfFiles() async throws {
+        let vault = try await Vault.open()
+        let url = try XCTUnwrap(Bundle.main.url(forResource: "Alpenglow", withExtension: "jpg"))
+        let (shot, _) = try await vault.ingest(url, name: "J.jpg")
+        let pending = ImportReceipt.Entry(id: UUID(), name: "J.jpg", shotID: nil, result: "等待导入", copied: false)
+        var receipt = ImportReceipt(fromPhotos: false, album: true, items: [pending])
+        try await vault.record(receipt)
+        receipt.items[0].shotID = shot.id
+        receipt.items[0].result = "已入库，相册未确认。"
+        try await vault.record(receipt)
+        let catalog = try await vault.catalog()
+        XCTAssertEqual(catalog.imports, [receipt])
+        XCTAssertEqual(receipt.stored, 1)
+        XCTAssertEqual(receipt.copies, 0)
+        try await vault.record(receipt, remove: true)
+        let after = try await vault.catalog()
+        XCTAssertTrue(after.imports.isEmpty)
+        XCTAssertTrue(after.shots.contains(shot))
+        XCTAssertEqual(try Data(contentsOf: shot.original), try Data(contentsOf: url))
+        try await vault.delete(shot)
+    }
 }

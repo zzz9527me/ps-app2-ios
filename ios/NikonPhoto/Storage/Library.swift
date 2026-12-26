@@ -55,6 +55,7 @@ struct Catalog: Codable, Sendable {
     var recipes = [Recipe]()
     var recoveries = [Recovery]()
     var batches = [BatchPlan]()
+    var imports = [ImportReceipt]()
 }
 
 @Model final class LibraryEntry {
@@ -88,6 +89,7 @@ struct Catalog: Codable, Sendable {
         for entry in try modelContext.fetch(FetchDescriptor<LibraryEntry>()) {
             switch entry.key.first {
             case "a": result.recoveries.append(try decoder.decode(Recovery.self, from: entry.content))
+            case "i": result.imports.append(try decoder.decode(ImportReceipt.self, from: entry.content))
             case "b": result.batches.append(try decoder.decode(BatchPlan.self, from: entry.content))
             case "p": result.shots.append(try decoder.decode(Shot.self, from: entry.content))
             case "d": result.designs.append(try decoder.decode(Design.self, from: entry.content))
@@ -96,6 +98,7 @@ struct Catalog: Codable, Sendable {
             }
         }
         result.recoveries.sort { $0.updated > $1.updated }
+        result.imports.sort { $0.date > $1.date }
         result.batches.sort { $0.updated > $1.updated }
         result.shots.sort { $0.imported > $1.imported }
         result.designs.sort { $0.updated > $1.updated }
@@ -136,6 +139,9 @@ struct Catalog: Codable, Sendable {
     func discard(_ id: UUID) throws {
         try Task.checkCancellation()
         try store("a"+id.uuidString, Optional<Recovery>.none)
+    }
+    func record(_ receipt: ImportReceipt, remove: Bool = false) throws {
+        try store("i"+receipt.id.uuidString, remove ? nil : receipt)
     }
     func storeBatch(_ plan: BatchPlan, remove: Bool = false) throws {
         try store("b"+plan.id.uuidString, remove ? nil : plan)

@@ -155,7 +155,7 @@ struct BatchView: View {
                     Thumb(url: url, fill: false).frame(height: 100)
                 }
             }.buttonStyle(.plain).disabled(![.ready,.conflict].contains(row.state))
-            HStack {
+            HStack(spacing: 14) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(row.shot.name).lineLimit(1).font(.subheadline.bold())
                     Text(row.state.rawValue).font(.caption).foregroundStyle(

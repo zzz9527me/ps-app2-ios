@@ -31,14 +31,16 @@ enum Album {
 }
 extension Library {
     func saveCopy(_ shot: Shot) async throws {
-        guard !shot.albumCopy else { return }
+        guard !shot.albumCopy && data.shots.first(where: { $0.id == shot.id })?.albumCopy != true else { return }
+        guard pendingCopies.insert(shot.id).inserted else { throw StudioError("正在保存此照片。") }
+        defer { pendingCopies.remove(shot.id) }
         try await Album.add(shot.original)
         guard var copy = data.shots.first(where: { $0.id == shot.id }) else { return }
         copy.albumCopy = true
         try await update { try await $0.save(copy) }
     }
 }
-private struct Job: Identifiable {
+struct Job: Identifiable {
     let id = UUID()
     var name: String
     var item: PhotosPickerItem?
@@ -47,6 +49,7 @@ private struct Job: Identifiable {
     var status = "等待导入"
     var failed = false
     var done = false
+    var copied = false
 }
 struct ImportView: View {
     @Environment(Library.self) private var library
@@ -54,6 +57,11 @@ struct ImportView: View {
     @State private var files = false
     @State private var album = false
     @State private var jobs = [Job]()
+    @State private var pending = [Job]()
+    @State private var history = false
+    @State private var batchID = UUID()
+    @State private var started = Date()
+    @State private var requestedCopy = false
     @State private var work: Task<Void, Never>?
     @State private var error: String?
     @State private var confirm = false
@@ -63,7 +71,10 @@ struct ImportView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                Header(tag: "IMPORT", title: "导入照片") {}
+                Header(tag: "IMPORT", title: "导入照片") {
+                    Button { history = true } label: { RoundIcon("clock.arrow.circlepath") }
+                        .disabled(running).accessibilityLabel("导入记录")
+                }
                 VStack(spacing: 12) {
                     PhotosPicker(selection: $selected, selectionBehavior: .ordered, matching: .images,
                                  preferredItemEncoding: .current) {
@@ -78,23 +89,39 @@ struct ImportView: View {
 
             }.page()
         }.background(Color.night.ignoresSafeArea())
+        #if DEBUG && targetEnvironment(simulator)
+        .onAppear {
+            if ProcessInfo.processInfo.arguments.contains("show-review"),
+               let url = Bundle.main.url(forResource: "Alpenglow", withExtension: "jpg") {
+                pending = [Job(name: "暮色山湖.jpg", url: url)]
+                confirm = true
+            }
+        }
+        #endif
         .onChange(of: selected) { _, items in
             guard !items.isEmpty else { return }
-            jobs = items.enumerated().map { Job(name: "相册照片 \($0.offset+1)", item: $0.element) }
+            pending = items.enumerated().map { Job(name: "相册照片 \($0.offset+1)", item: $0.element) }
             selected = []
             confirm = true
         }
         .fileImporter(isPresented: $files, allowedContentTypes: [.jpeg, .heic, .heif, .png, UTType(filenameExtension: "hif") ?? .heif], allowsMultipleSelection: true) { result in
             do {
                 let urls = try result.get()
-                jobs = urls.map { Job(name: $0.lastPathComponent, url: $0) }
+                pending = urls.map { Job(name: $0.lastPathComponent, url: $0) }
                 confirm = !urls.isEmpty
             } catch { self.error = error.localizedDescription }
         }
-        .confirmationDialog("导入 \(jobs.count) 张照片？", isPresented: $confirm, titleVisibility: .visible) {
-            Button(album && jobs.first?.url != nil ? "存入 App 和系统相册" : "存入 App") { start() }
-            Button("取消", role: .cancel) { if jobs.allSatisfy({ $0.status == "等待导入" }) { jobs = [] } }
-        } message: { Text("按文件内容去重，保留原文件。") }
+        .sheet(isPresented: $history) { ImportHistory() }
+        .sheet(isPresented: $confirm, onDismiss: { pending = [] }) {
+            ImportReview(jobs: pending, initialAlbum: album) { list, copy in
+                jobs = list
+                batchID = UUID()
+                started = Date()
+                requestedCopy = copy
+                album = false
+                start()
+            }
+        }
         .message($error)
     }
     @ViewBuilder private var settings: some View {
@@ -125,8 +152,15 @@ struct ImportView: View {
                 Spacer()
                 if running { Button("停止") { work?.cancel() } }
                 else if jobs.contains(where: { !$0.done }) {
-                    Button(jobs.allSatisfy { $0.status == "等待导入" } ? "开始导入" : "重试未完成项") { confirm = true }
+                    Button("重试未完成项") { start() }
                 }
+            }
+            if !running {
+                HStack {
+                    Text("失败 \(jobs.filter(\.failed).count)  ·  未开始 \(jobs.filter { !$0.done && !$0.failed }.count)")
+                    Spacer()
+                    if requestedCopy { Text("相册已存 \(jobs.filter(\.copied).count)") }
+                }.font(.caption).foregroundStyle(.secondary)
             }
             ProgressView(value: Double(jobs.filter(\.done).count), total: Double(max(1,jobs.count)))
             ScrollView {
@@ -140,7 +174,7 @@ struct ImportView: View {
                             }
                             Spacer()
                             if let shot = job.shot, !running {
-                                Button("编辑") { library.editor = Session(shot: shot) }
+                                Button("编辑") { library.open(shot) }
                             }
                         }
                     }
@@ -151,10 +185,21 @@ struct ImportView: View {
             }
         }.padding(16).background(Color.panel, in: RoundedRectangle(cornerRadius: 20))
     }
+    private func checkpoint(_ vault: Vault) async {
+        let items = jobs.map { job in
+            ImportReceipt.Entry(id: job.id, name: job.name, shotID: job.shot?.id,
+                                result: job.status, copied: job.copied)
+        }
+        let receipt = ImportReceipt(id: batchID, date: started, fromPhotos: jobs.first?.item != nil,
+                                    album: requestedCopy, items: items)
+        do { try await vault.record(receipt) }
+        catch { self.error = "无法保存导入记录，请在照片库核对本次结果。" }
+    }
     private func start() {
         guard let vault = library.vault, work == nil else { return }
         work = Task {
             defer { work = nil }
+            await checkpoint(vault)
             for i in jobs.indices where !jobs[i].done {
                 if Task.isCancelled { jobs[i].status = "已停止"; break }
                 jobs[i].status = "读取中…"
@@ -175,10 +220,11 @@ struct ImportView: View {
                     jobs[i].shot = shot
                     jobs[i].name = shot.name
                     jobs[i].status = duplicate ? "已在照片库，跳过重复文件" : "已存入 App"
-                    if album && jobs[i].url != nil {
+                    if requestedCopy && jobs[i].url != nil {
                         try Task.checkCancellation()
                         library.data = try await vault.catalog()
                         try await library.saveCopy(shot)
+                        jobs[i].copied = true
                         jobs[i].status = "已存入 App 和系统相册"
                     }
                     jobs[i].done = true
@@ -187,6 +233,11 @@ struct ImportView: View {
                     let reason = Task.isCancelled ? "已停止" : error.localizedDescription
                     jobs[i].status = (jobs[i].shot == nil ? "" : "已入库，相册未确认。") + reason
                 }
+                await checkpoint(vault)
+            }
+            if Task.isCancelled {
+                for i in jobs.indices where !jobs[i].done && !jobs[i].failed { jobs[i].status = "已停止" }
+                await checkpoint(vault)
             }
             do { library.data = try await vault.catalog() }
             catch { self.error = error.localizedDescription }

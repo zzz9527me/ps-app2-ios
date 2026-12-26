@@ -122,8 +122,8 @@ struct MarkPanel: View {
     @State private var group = 0
     @AppStorage("icons.favorites") private var saved = ""
     private let names = ["星光","几何","旅行","符号","收藏"]
-    private let groups = [["★","✦","✧","✳","☆","✶"],["●","◉","◎","▲","◆","■","❖","✚"],
-                          ["☀︎","☾","✈︎","☁︎","☂︎","☃︎"],["♥","♬","∞","©","®","✿","✎"]]
+    private let groups = [["★","✦","✧","✴︎","☆","✶"],["●","◉","◎","▲","◆","■","❖","✚"],
+                          ["☀︎","☾","✈︎","☁︎","☂︎","☃︎"],["♥︎","♬","∞","©︎","®︎","✿","✎"]]
     private var favorites: [String] { saved.split(separator: ",").map(String.init) }
     private var icons: [String] { group == 4 ? favorites : groups[group] }
     var body: some View {

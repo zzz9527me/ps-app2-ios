@@ -51,8 +51,7 @@ final class LaunchTests: XCTestCase {
         XCTAssertTrue(star.waitForExistence(timeout: 5))
         star.tap()
         app.buttons["icon.★"].tap()
-        XCTAssertTrue(app.staticTexts["draft.saved"].firstMatch.waitForExistence(timeout: 5)
-                      || app.descendants(matching: .any)["draft.saved"].firstMatch.exists)
+        XCTAssertTrue(app.descendants(matching: .any)["draft.saved"].firstMatch.waitForExistence(timeout: 5))
         app.terminate()
         app.launchArguments = language
         app.launch()
@@ -65,6 +64,6 @@ final class LaunchTests: XCTestCase {
         let layers = app.buttons["tool.3"]
         XCTAssertTrue(layers.waitForExistence(timeout: 10))
         layers.tap()
-        XCTAssertTrue(app.buttons["layer.row"].element(boundBy: 1).waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons.matching(identifier: "layer.row").element(boundBy: 1).waitForExistence(timeout: 6))
     }
 }

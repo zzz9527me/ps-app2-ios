@@ -22,7 +22,7 @@ struct Editor: View {
     #if DEBUG && targetEnvironment(simulator)
     @State private var previewed = false
     #endif
-    private let tools = [("边框","rectangle.inset.filled"),("文字","textformat"),("图标","sparkle"),
+    private let tools = [("边框","rectangle.inset.filled"),("文字","pencil.line"),("图标","sparkle"),
                          ("图层","square.3.layers.3d"),("模板","square.grid.2x2")]
     init(session: Session, accept: ((Frame) -> Void)? = nil) {
         _draft = State(initialValue: Draft(session))
@@ -191,7 +191,7 @@ struct Editor: View {
             ForEach(Array(draft.frame.layers.reversed())) { m in
                 HStack {
                     Button { draft.select(m.id) } label: {
-                        Label(m.body, systemImage: m.kind == .icon ? "sparkle" : "textformat")
+                        Label(m.body, systemImage: m.kind == .icon ? "sparkle" : "pencil.line")
                             .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                     }.foregroundStyle(draft.selected == m.id ? Color.gold : .white).accessibilityIdentifier("layer.row")
                     Menu {
@@ -254,6 +254,7 @@ struct Editor: View {
         action {
             defer { saving = false }
             if keeping {
+                draft.changed = true
                 draft.schedule(library, now: true)
                 await draft.writing?.value
                 guard draft.saveError == nil else { return }
@@ -281,15 +282,10 @@ struct Editor: View {
     private func save() {
         guard !saving, !cleanName.isEmpty else { return }
         let isTemplate = template
-        var record = Design(id: target?.id ?? UUID(), name: cleanName, source: isTemplate ? nil : draft.shot.id,
+        let record = Design(id: target?.id ?? UUID(), name: cleanName, source: isTemplate ? nil : draft.shot.id,
                             frame: draft.frame, ratio: ratio)
         let previous = draft.key
         let pending = draft.pending
-        if isTemplate, let target {
-            record.category = target.category
-            record.starred = target.starred
-            record.lastUsed = target.lastUsed
-        }
         let close = saveAndLeave
         saveAndLeave = false
         saving = true
@@ -298,7 +294,13 @@ struct Editor: View {
             if !isTemplate, pending == nil { draft.stopWriting() }
             do {
                 let thumb = try await draft.painter.draw(record.frame, background: "262628", maxPixels: 480)
-                if pending != nil { await draft.writing?.value }
+                if pending != nil {
+                    await draft.writing?.value
+                    if draft.saveError != nil {
+                        draft.error = "先取消试用并保存之前的修改，避免丢失设计。"
+                        return
+                    }
+                }
                 try await library.update {
                     try await $0.save(record, image: thumb.image,
                                       clearing: isTemplate || pending != nil ? nil : previous, using: pending?.id)

@@ -118,6 +118,16 @@ actor Painter {
     func add(_ kind: Mark.Kind, body: String) {
         var layer = Mark(kind: kind, body: body)
         layer.side = side
+        let neighbors = frame.layers.filter { $0.side == side }
+        if !neighbors.isEmpty {
+            let horizontal = side == .top || side == .bottom
+            let candidates = [15.0, 85.0, 50.0, 32.0, 68.0]
+            if let space = candidates.first(where: { anchor in
+                neighbors.allSatisfy { abs((horizontal ? $0.x : $0.y) - anchor) > 10 }
+            }) {
+                if horizontal { layer.x = space } else { layer.y = space }
+            }
+        }
         let band = layout.band(side)
         if !band.isEmpty {
             let available = min(band.width, band.height) / layout.short * 100
