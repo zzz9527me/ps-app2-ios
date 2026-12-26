@@ -10,11 +10,15 @@ struct Preview: Sendable {
 actor Painter {
     let shot: Shot
     private var sample: CGImage?
+    private var exposure: Double?
     init(_ shot: Shot) { self.shot = shot }
     func draw(_ frame: Frame, background: String? = nil, maxPixels: Int = 1600) throws -> Preview {
         try Task.checkCancellation()
         let layout = frame.layout(shot.info.width, shot.info.height)
-        if sample == nil { sample = try Studio.decode(shot.original, limit: 2000) }
+        if sample == nil || exposure != frame.rawExposure {
+            sample = try Studio.decode(shot.original, limit: 2000, rawExposure: frame.rawExposure ?? 0)
+            exposure = frame.rawExposure
+        }
         guard let sample else { throw StudioError("无法加载照片。") }
         let w = max(1, Int(min(1, CGFloat(maxPixels)/max(layout.canvas.width, layout.canvas.height)) * layout.canvas.width))
         let image = try Studio.render(sample, layout: layout, frame: frame, width: w, background: background)
@@ -33,7 +37,7 @@ actor Painter {
         }
         let scale = Double(options.width)/layout.canvas.width
         let limit = Int(ceil(Double(max(shot.info.width,shot.info.height))*scale))
-        let source = try Studio.decode(shot.original, limit: limit)
+        let source = try Studio.decode(shot.original, limit: limit, rawExposure: frame.rawExposure ?? 0)
         try Task.checkCancellation()
         let image = try Studio.render(source, layout: layout, frame: frame, width: options.width,
                                       background: options.background)
@@ -203,6 +207,7 @@ actor Painter {
         pending = design
         selected = nil
         var copy = design.frame
+        copy.rawExposure = frame.rawExposure
         for i in copy.layers.indices { copy.layers[i].approved = false }
         history = Timeline(copy)
         frame = copy

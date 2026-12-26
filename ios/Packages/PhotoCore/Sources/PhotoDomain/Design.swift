@@ -38,6 +38,7 @@ public struct Mark: Identifiable, Codable, Equatable, Sendable {
     public init(kind: Kind, body: String) { self.kind = kind; self.body = body }
 }
 public struct Frame: Codable, Equatable, Sendable {
+    public var rawExposure: Double?
     public var linked = false
     public var layers = [Mark]()
     private var bands = Array(repeating: Band(thickness: 0), count: 4)

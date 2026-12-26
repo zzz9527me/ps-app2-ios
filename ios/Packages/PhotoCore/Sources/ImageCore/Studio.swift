@@ -28,7 +28,7 @@ public enum Studio {
         CGImageSourceCopyPropertiesAtIndex(source, CGImageSourceGetPrimaryImageIndex(source), nil)
             as? [CFString: Any] ?? [:]
     }
-    public static func info(_ url: URL) throws -> ImageInfo {
+    public static func info(_ url: URL, allowRaw: Bool = false) throws -> ImageInfo {
         let src = try source(url)
         guard let identifier = CGImageSourceGetType(src) as String? else { throw StudioError("无法识别文件。") }
         let format: String
@@ -36,13 +36,27 @@ public enum Studio {
         case "public.jpeg": format = "JPEG"
         case "public.heic", "public.heif", "public.heics": format = "HEIF"
         case "public.png": format = "PNG"
-        default: throw StudioError("请选用 JPEG、HEIF 或 PNG，暂不支持 RAW。")
+        default:
+            guard allowRaw, RawDeveloper.isNEF(identifier) else {
+                throw StudioError("无法识别此格式，请选用 JPEG、HEIF、PNG 或适用的 NEF。")
+            }
+            format = "NEF"
         }
         let props = properties(src)
+        let size: PixelSize
+        if format == "NEF" {
+            let extent = try RawDeveloper.develop(url, source: src, exposure: 0).extent.integral
+            guard let pixels = PixelSize(width: Int(extent.width), height: Int(extent.height)) else {
+                throw StudioError("无法确定 RAW 尺寸。")
+            }
+            size = pixels
+        } else {
         guard let w = props[kCGImagePropertyPixelWidth] as? Int, let h = props[kCGImagePropertyPixelHeight] as? Int,
             let input = PixelSize(width: w, height: h), input.pixelCount <= 160_000_000, max(w,h) <= 65535,
-            let size = orientedSize(of: input, exifOrientation: props[kCGImagePropertyOrientation] as? Int ?? 1)
+            let oriented = orientedSize(of: input, exifOrientation: props[kCGImagePropertyOrientation] as? Int ?? 1)
             else { throw StudioError("照片尺寸或方向异常，请选择其他文件。") }
+        size = oriented
+        }
         let exif = props[kCGImagePropertyExifDictionary] as? [CFString: Any] ?? [:]
         let tiff = props[kCGImagePropertyTIFFDictionary] as? [CFString: Any] ?? [:]
         var values = [String]()
@@ -55,14 +69,17 @@ public enum Studio {
             values.append("ISO \(iso)")
         }
         return ImageInfo(width: size.width, height: size.height, format: format,
-            profile: props[kCGImagePropertyProfileName] as? String ?? "未标记",
+            profile: format == "NEF" ? "系统 RAW 显影 · sRGB · 实拍待核对" : props[kCGImagePropertyProfileName] as? String ?? "未标记",
             camera: tiff[kCGImagePropertyTIFFModel] as? String ?? "",
             lens: exif[kCGImagePropertyExifLensModel] as? String ?? "",
             exposure: values.joined(separator:"   "), date: exif[kCGImagePropertyExifDateTimeOriginal] as? String ?? "")
     }
 
-    public static func decode(_ url: URL, limit: Int) throws -> CGImage {
+    public static func decode(_ url: URL, limit: Int, rawExposure: Double = 0) throws -> CGImage {
         let src = try source(url)
+        if let id = CGImageSourceGetType(src) as String?, UTType(id)?.conforms(to: .rawImage) == true {
+            return try RawDeveloper.render(url, source: src, limit: limit, exposure: rawExposure)
+        }
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,

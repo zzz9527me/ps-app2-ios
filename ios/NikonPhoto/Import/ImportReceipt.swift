@@ -16,6 +16,7 @@ struct ImportReceipt: Identifiable, Codable, Sendable, Equatable {
     let fromPhotos: Bool
     let album: Bool
     var items: [Entry]
+    var camera: String?
     var stored: Int { items.filter { $0.shotID != nil }.count }
     var copies: Int { items.filter(\.copied).count }
 }
@@ -36,7 +37,7 @@ struct ImportHistory: View {
                             Button("清除此条记录", role: .destructive) { removing = receipt }
                         } label: {
                             VStack(alignment: .leading, spacing: 7) {
-                                Text(receipt.fromPhotos ? "系统相册" : "文件或读卡器").font(.headline)
+                                Text(receipt.camera ?? (receipt.fromPhotos ? "系统相册" : "文件或读卡器")).font(.headline)
                                 Text("入库 \(receipt.stored) / \(receipt.items.count)" +
                                     (receipt.album ? "   ·   相册已存 \(receipt.copies)" : "   ·   仅存 App"))
                                     .font(.footnote).foregroundStyle(.secondary)

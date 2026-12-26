@@ -12,6 +12,7 @@ xcrun --sdk iphoneos --show-sdk-version
 xcodebuild -project ios/NikonPhoto.xcodeproj -scheme NikonPhoto \
     -configuration Release -destination 'generic/platform=iOS' \
     -derivedDataPath "$work/DerivedData" \
+    'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) CAMERA_TRIAL' \
     CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
     build
 

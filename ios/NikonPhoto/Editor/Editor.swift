@@ -22,8 +22,8 @@ struct Editor: View {
     #if DEBUG && targetEnvironment(simulator)
     @State private var previewed = false
     #endif
-    private let tools = [("边框","rectangle.inset.filled"),("文字","pencil.line"),("图标","sparkle"),
-                         ("图层","square.3.layers.3d"),("模板","square.grid.2x2")]
+    private var tools: [(String,String)] { [("边框","rectangle.inset.filled"),("文字","pencil.line"),("图标","sparkle"),
+                         ("图层","square.3.layers.3d"),("模板","square.grid.2x2")] + (draft.shot.info.format == "NEF" ? [("显影","camera.aperture")] : []) }
     init(session: Session, accept: ((Frame) -> Void)? = nil) {
         _draft = State(initialValue: Draft(session))
         self.accept = accept
@@ -179,11 +179,26 @@ struct Editor: View {
                     case 1: MarkPanel(draft: draft, kind: .text)
                     case 2: MarkPanel(draft: draft, kind: .icon)
                     case 3: layers
+                    case 5: rawPanel
                     default: templates
                     }
                 }.padding(.horizontal, 18).padding(.vertical, 14)
             }.id(draft.tool)
         }.background(Color.panel.ignoresSafeArea(edges: .bottom))
+    }
+    private var rawPanel: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("RAW 显影").font(.headline)
+                Spacer()
+                Button("恢复曝光") { draft.change({ $0.rawExposure = nil }, resetApproval: false) }
+            }
+            Adjustment(title: "曝光", value: Binding(get: { draft.frame.rawExposure ?? 0 },
+                set: { value in draft.change({ $0.rawExposure = value == 0 ? nil : value }, resetApproval: false) }),
+                range: -3...3, step: 0.1, suffix: " EV", onEdit: draft.editingChanged)
+            Text("系统 RAW 显影 · 输出 sRGB。曝光随项目保存，原始 NEF 保持不变。请核对实拍色彩。")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
     }
     private var layers: some View {
         VStack(spacing: 10) {
@@ -282,8 +297,10 @@ struct Editor: View {
     private func save() {
         guard !saving, !cleanName.isEmpty else { return }
         let isTemplate = template
+        var snapshot = draft.frame
+        if isTemplate { snapshot.rawExposure = nil }
         let record = Design(id: target?.id ?? UUID(), name: cleanName, source: isTemplate ? nil : draft.shot.id,
-                            frame: draft.frame, ratio: ratio)
+                            frame: snapshot, ratio: ratio)
         let previous = draft.key
         let pending = draft.pending
         let close = saveAndLeave

@@ -14,7 +14,7 @@ struct Shot: Identifiable, Sendable, Codable, Equatable {
     var favorite = false
     var albumCopy = false
     var original: URL {
-        let ext = info.format == "JPEG" ? "jpg" : info.format == "HEIF" ? "heic" : "png"
+        let ext = info.format == "NEF" ? "nef" : info.format == "JPEG" ? "jpg" : info.format == "HEIF" ? "heic" : "png"
         return Vault.directory.appendingPathComponent(id).appendingPathExtension(ext)
     }
     var thumb: URL { Vault.directory.appendingPathComponent(id + "-thumb.jpg") }
@@ -209,11 +209,17 @@ struct Catalog: Codable, Sendable {
         try? fm.removeItem(at: trash)
         try? fm.removeItem(at: shot.thumb)
     }
-    func ingest(_ url: URL, name: String?) throws -> (Shot, Bool) {
+    #if CAMERA_TRIAL || DEBUG
+    static let trial = true
+    #else
+    static let trial = false
+    #endif
+    func ingest(_ url: URL, name: String?, expectedFormat: String? = nil, allowRaw: Bool = false) throws -> (Shot, Bool) {
         let access = url.startAccessingSecurityScopedResource()
         defer { if access { url.stopAccessingSecurityScopedResource() } }
         let fm = FileManager.default
-        let temp = Self.directory.appendingPathComponent(UUID().uuidString + ".part")
+        let rawName = (name ?? url.lastPathComponent).lowercased().hasSuffix(".nef")
+        let temp = Self.directory.appendingPathComponent(UUID().uuidString + (rawName ? ".nef" : ".part"))
         defer { try? fm.removeItem(at: temp) }
         let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
         if let free = try Self.directory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
@@ -222,7 +228,11 @@ struct Catalog: Codable, Sendable {
         }
         try Task.checkCancellation()
         try fm.copyItem(at: url, to: temp)
-        let info = try Studio.info(temp)
+        let info = try Studio.info(temp, allowRaw: allowRaw && Self.trial)
+        if let expectedFormat, expectedFormat != info.format { throw StudioError("原片实际格式与机身目录不符。") }
+        if rawName, info.format != "NEF" {
+            throw StudioError("文件不是真实的 NEF 原片。")
+        }
         let handle = try FileHandle(forReadingFrom: temp)
         defer { try? handle.close() }
         var hash = SHA256(), bytes = 0

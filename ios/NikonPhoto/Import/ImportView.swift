@@ -60,6 +60,7 @@ private struct ImportSelection: Identifiable {
 struct ImportView: View {
     @Environment(Library.self) private var library
     @State private var selected = [PhotosPickerItem]()
+    @State private var camera = false
     @State private var files = false
     @State private var album = false
     @State private var jobs = [Job]()
@@ -81,6 +82,11 @@ struct ImportView: View {
                         .disabled(running).accessibilityLabel("导入记录").accessibilityIdentifier("import.history")
                 }
                 VStack(spacing: 12) {
+                    #if CAMERA_TRIAL || DEBUG
+                    Button { camera = true } label: {
+                        ActionRow(symbol: "camera.fill", title: "尼康无线直连", detail: "Z50II  ·  Wi-Fi 只读验证")
+                    }.accessibilityIdentifier("camera.open")
+                    #endif
                     PhotosPicker(selection: $selected, selectionBehavior: .ordered, matching: .images,
                                  preferredItemEncoding: .current) {
                         ActionRow(symbol: "photo.on.rectangle.angled", title: "从系统相册选择", detail: "只读取你选中的照片")
@@ -96,6 +102,7 @@ struct ImportView: View {
         }.background(Color.night.ignoresSafeArea())
         #if DEBUG && targetEnvironment(simulator)
         .onAppear {
+            if ProcessInfo.processInfo.arguments.contains("show-camera") { camera = true }
             if ProcessInfo.processInfo.arguments.contains("show-review"),
                let url = Bundle.main.url(forResource: "Alpenglow", withExtension: "jpg") {
                 pending = ImportSelection(jobs: [Job(name: "暮色山湖.jpg", url: url)], album: false)
@@ -108,7 +115,10 @@ struct ImportView: View {
             pending = ImportSelection(jobs: list, album: false)
             selected = []
         }
-        .fileImporter(isPresented: $files, allowedContentTypes: [.jpeg, .heic, .heif, .png, UTType(filenameExtension: "hif") ?? .heif], allowsMultipleSelection: true) { result in
+        #if CAMERA_TRIAL || DEBUG
+        .sheet(isPresented: $camera) { CameraView() }
+        #endif
+        .fileImporter(isPresented: $files, allowedContentTypes: Self.types, allowsMultipleSelection: true) { result in
             do {
                 let urls = try result.get()
                 guard !urls.isEmpty else { return }
@@ -131,6 +141,11 @@ struct ImportView: View {
         }
         .message($error)
     }
+    private static var types: [UTType] {
+        var kinds: [UTType] = [.jpeg, .heic, .heif, .png, UTType(filenameExtension: "hif") ?? .heif]
+        if Vault.trial { kinds.append(UTType(filenameExtension: "nef") ?? .rawImage) }
+        return kinds
+    }
     @ViewBuilder private var settings: some View {
         VStack(alignment: .leading, spacing: 12) {
             SectionTitle("保存位置")
@@ -141,15 +156,14 @@ struct ImportView: View {
                 .font(.footnote).lineSpacing(4).foregroundStyle(.secondary)
         }.padding(18).background(Color.panel, in: RoundedRectangle(cornerRadius: 20))
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) {
-                Image(systemName: "camera").font(.title2).foregroundStyle(.secondary)
-                Text("Z50II 无线直连").font(.headline)
-                Spacer()
-                Text("暂未开放").font(.caption).foregroundStyle(.secondary)
-            }
+            Label("读卡器导入", systemImage: "sdcard").font(.headline)
             Text("将 SD 卡插入连接 iPhone 的读卡器，在“文件”中打开存储卡的 DCIM 文件夹，选择照片。")
                 .font(.subheadline).foregroundStyle(.secondary).lineSpacing(4)
-            Text("JPEG   /   HEIF   /   PNG").font(.system(.caption, design: .monospaced)).foregroundStyle(Color.gold)
+            if Vault.trial {
+                Text("Z50II NEF 使用系统 RAW 显影，机型及压缩模式尚待实拍核对。不支持的文件会提示原因。")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            Text(Vault.trial ? "JPEG   /   HEIF   /   PNG   /   NEF" : "JPEG   /   HEIF   /   PNG").font(.system(.caption, design: .monospaced)).foregroundStyle(Color.gold)
         }.padding(.horizontal, 4)
     }
     private var results: some View {
@@ -220,9 +234,9 @@ struct ImportView: View {
                             throw StudioError("读取失败，请重新选择照片。")
                         }
                         defer { try? FileManager.default.removeItem(at: file.url) }
-                        (shot, duplicate) = try await vault.ingest(file.url, name: file.name)
+                        (shot, duplicate) = try await vault.ingest(file.url, name: file.name, allowRaw: Vault.trial)
                     } else if let url = jobs[i].url {
-                        (shot, duplicate) = try await vault.ingest(url, name: nil)
+                        (shot, duplicate) = try await vault.ingest(url, name: nil, allowRaw: Vault.trial)
                     } else { throw StudioError("请重新选择文件。") }
                     jobs[i].shot = shot
                     jobs[i].name = shot.name

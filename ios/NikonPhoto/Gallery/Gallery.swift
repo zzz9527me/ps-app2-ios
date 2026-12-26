@@ -38,7 +38,7 @@ struct Gallery: View {
                         Menu {
                             Picker("格式", selection: $format) {
                                 Text("全部格式").tag("")
-                                ForEach(["JPEG","HEIF","PNG"], id: \.self) { Text($0).tag($0) }
+                                ForEach(Vault.trial ? ["JPEG","HEIF","PNG","NEF"] : ["JPEG","HEIF","PNG"], id: \.self) { Text($0).tag($0) }
                             }
                             Toggle("仅看收藏", isOn: $favorites)
                             Toggle("最早导入在前", isOn: $oldest)

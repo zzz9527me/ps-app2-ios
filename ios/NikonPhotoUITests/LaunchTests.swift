@@ -2,6 +2,21 @@ import XCTest
 
 final class LaunchTests: XCTestCase {
     @MainActor
+    func testCameraAddressRequiredAndNoAutomaticPermissionPrompt() {
+        let app = XCUIApplication()
+        app.launchArguments = ["show-camera"]
+        app.launch()
+        let host = app.textFields["camera.host"]
+        XCTAssertTrue(host.waitForExistence(timeout: 12))
+        let connect = app.buttons["camera.connect"]
+        XCTAssertFalse(connect.isEnabled)
+        host.tap()
+        host.typeText("192.168.1.1")
+        XCTAssertTrue(connect.wait(for: \.isEnabled, toEqual: true, timeout: 6))
+        XCTAssertFalse(XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch.exists)
+    }
+
+    @MainActor
     func testLaunchOpensLibraryWithoutPermissionPrompts() {
         let app = XCUIApplication()
         app.launch()
