@@ -28,12 +28,17 @@ import ImageCore
             let args = ProcessInfo.processInfo.arguments
             if args.contains("show-camera") || args.contains("show-import") || args.contains("show-review") { tab = 1 }
             if args.contains("show-cloud") || args.contains("show-recipes") { tab = 2 }
-            if ["studio", "export", "templates", "text", "icons", "blur", "brands", "instant", "film"].contains(where: { args.contains("show-"+$0) }) {
+            let examples = ["show-blur": "暮色柔焦", "show-milk": "奶油柔光", "show-instant": "晴日拍立得",
+                            "show-film": "电影胶片", "show-mail": "旅行信笺", "show-rose": "樱粉留影",
+                            "show-gold": "黑金典藏", "show-finder": "雾蓝取景", "show-forest": "森林日记",
+                            "show-folio": "侧栏画册"]
+            let example = args.compactMap { examples[$0] }.first
+            let editorScreens = ["studio", "export", "templates", "text", "icons", "brands"]
+            if example != nil || editorScreens.contains(where: { args.contains("show-"+$0) }) {
                 try await sample()
                 if let shot = editor?.shot {
-                    let examples = ["show-blur": "暮色柔焦", "show-instant": "晴日拍立得", "show-film": "电影胶片"]
-                    for (key, title) in examples where args.contains(key) {
-                        editor?.initial = FramePresets.choices(for: shot).first { $0.name == title }?.frame ?? .signature
+                    if let example {
+                        editor?.initial = FramePresets.choices(for: shot).first { $0.name == example }?.frame ?? .signature
                     }
                     if args.contains("show-brands") {
                         var example = Frame.signature

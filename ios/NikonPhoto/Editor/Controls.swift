@@ -311,7 +311,9 @@ struct MarkPanel: View {
             } label: {
                 Image(systemName: favorites.contains(icon) ? "heart.fill" : "heart")
                     .font(.system(size: 12, weight: .medium)).frame(width: 30,height: 28)
-            }.accessibilityLabel("收藏图标 "+label).accessibilityIdentifier("star."+icon)
+            }.accessibilityLabel("收藏图标 "+label)
+                .accessibilityValue(favorites.contains(icon) ? "已收藏" : "未收藏")
+                .accessibilityIdentifier("star."+icon)
         }
     }
     private var typography: some View {

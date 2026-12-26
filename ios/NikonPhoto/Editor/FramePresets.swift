@@ -125,10 +125,11 @@ struct PresetStrip: View {
                 }
             }
         }
-        .onAppear { if designs.isEmpty {
+        .onAppear {
+            guard designs.isEmpty else { return }
             designs = FramePresets.choices(for: draft.shot)
             for i in designs.indices { designs[i].frame.rawExposure = draft.frame.rawExposure }
-        } }
+        }
     }
 }
 private struct PresetThumbnail: View {

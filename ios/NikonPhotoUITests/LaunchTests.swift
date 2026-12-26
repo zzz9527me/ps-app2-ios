@@ -2,8 +2,15 @@ import XCTest
 
 final class LaunchTests: XCTestCase {
     @MainActor
-    func testOfficialAndFileFlowsRemainSeparate() {
+    private func isolatedApp() -> XCUIApplication {
         let app = XCUIApplication()
+        app.launchEnvironment["NIKON_UI_LIBRARY"] = UUID().uuidString
+        return app
+    }
+
+    @MainActor
+    func testOfficialAndFileFlowsRemainSeparate() {
+        let app = isolatedApp()
         app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "show-cloud"]
         app.launch()
         XCTAssertTrue(app.links["cloud.official"].waitForExistence(timeout: 12) ||
@@ -16,7 +23,7 @@ final class LaunchTests: XCTestCase {
 
     @MainActor
     func testCameraAddressRequiredAndNoAutomaticPermissionPrompt() {
-        let app = XCUIApplication()
+        let app = isolatedApp()
         app.launchArguments = ["show-camera"]
         app.launch()
         let host = app.textFields["camera.host"]
@@ -31,7 +38,7 @@ final class LaunchTests: XCTestCase {
 
     @MainActor
     func testLaunchOpensLibraryWithoutPermissionPrompts() {
-        let app = XCUIApplication()
+        let app = isolatedApp()
         app.launch()
         XCTAssertTrue(app.staticTexts["library.empty"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.alerts.allElementsBoundByIndex.isEmpty)
@@ -42,7 +49,7 @@ final class LaunchTests: XCTestCase {
 
     @MainActor
     func testSampleFrameCanGenerateAFullResolutionFile() throws {
-        let app = XCUIApplication()
+        let app = isolatedApp()
         app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
         app.launch()
         let sample = app.buttons["try.sample"]
@@ -68,7 +75,7 @@ final class LaunchTests: XCTestCase {
 
     @MainActor
     func testBlurCameraFavoritesAndTemplateTrial() {
-        let app = XCUIApplication()
+        let app = isolatedApp()
         app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "show-studio"]
         app.launch()
         let blur = app.segmentedControls.buttons["照片模糊"]
@@ -79,7 +86,7 @@ final class LaunchTests: XCTestCase {
         app.segmentedControls.buttons["相机"].tap()
         let heart = app.buttons["star.badge.fuji"]
         XCTAssertTrue(heart.waitForExistence(timeout: 5))
-        heart.tap()
+        if heart.value as? String != "已收藏" { heart.tap() }
         app.segmentedControls.buttons["收藏"].tap()
         let badge = app.buttons["icon.badge.fuji"]
         XCTAssertTrue(badge.waitForExistence(timeout: 5))
@@ -97,7 +104,7 @@ final class LaunchTests: XCTestCase {
 
     @MainActor
     func testStudioRecoveryAfterRelaunch() {
-        let app = XCUIApplication()
+        let app = isolatedApp()
         let language = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
         app.launchArguments = language + ["show-studio"]
         app.launch()
@@ -126,7 +133,7 @@ final class LaunchTests: XCTestCase {
 
     @MainActor
     func testTransferReviewReceivesSelectedFileAndCreatesReceipt() {
-        let app = XCUIApplication()
+        let app = isolatedApp()
         app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "show-review"]
         app.launch()
         let submit = app.buttons["import.confirm"]

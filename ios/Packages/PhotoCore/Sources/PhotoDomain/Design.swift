@@ -48,7 +48,7 @@ public struct PhotoBackdrop: Codable, Equatable, Sendable {
 }
 
 public enum FrameTrim: String, Codable, CaseIterable, Sendable {
-    case lift = "lift", stripe, film, post, gold, finder, outline
+    case lift, stripe, film, post, gold, finder, outline
     public var name: String {
         switch self {
         case .lift: "浮影"

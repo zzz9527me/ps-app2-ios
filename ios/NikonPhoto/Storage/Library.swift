@@ -71,7 +71,14 @@ struct Catalog: Codable, Sendable {
     #else
     private static let testRun = false
     #endif
+    #if DEBUG && targetEnvironment(simulator)
+    private static let uiRun = ProcessInfo.processInfo.environment["NIKON_UI_LIBRARY"].flatMap(UUID.init(uuidString:))
+    #endif
     static let directory: URL = {
+        #if DEBUG && targetEnvironment(simulator)
+        // One library per UI test, shared only across launches within that test.
+        if let uiRun { return FileManager.default.temporaryDirectory.appendingPathComponent(uiRun.uuidString) }
+        #endif
         let base = testRun ? FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
                            : URL.applicationSupportDirectory
         return base.appendingPathComponent("Library-v1", isDirectory: true)
@@ -79,7 +86,10 @@ struct Catalog: Codable, Sendable {
     static func open() async throws -> Vault {
         try await Task.detached {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            let config = ModelConfiguration(isStoredInMemoryOnly: testRun)
+            var config = ModelConfiguration(isStoredInMemoryOnly: testRun)
+            #if DEBUG && targetEnvironment(simulator)
+            if uiRun != nil { config = ModelConfiguration(url: directory.appendingPathComponent("UITest.store")) }
+            #endif
             let container = try ModelContainer(for: LibraryEntry.self, configurations: config)
             return Vault(modelContainer: container)
         }.value
