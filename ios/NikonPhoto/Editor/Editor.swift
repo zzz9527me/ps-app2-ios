@@ -60,6 +60,7 @@ struct Editor: View {
             if draft.ready && !previewed {
                 previewed = true
                 let args = ProcessInfo.processInfo.arguments
+                if args.contains("show-aligned") { draft.select(draft.frame.layers.last?.id) }
                 if args.contains("show-text") { draft.select(draft.frame.layers.first?.id) }
                 if args.contains("show-brands") { draft.select(draft.frame.layers.first?.id) }
                 if args.contains("show-icons") { draft.tool = 2 }
@@ -152,6 +153,9 @@ struct Editor: View {
                         }
                     }
                 }.font(.footnote.bold()).padding(.bottom, 10)
+            } else if let message = draft.frame.missingInfoMessage {
+                Button(message) { draft.select(draft.frame.layers.first(where: { $0.isMissingPhotoInfo })?.id) }
+                    .font(.caption).foregroundStyle(Color.gold).lineLimit(1).padding(.bottom, 11)
             } else {
                 Text(notice ?? "\(Int(draft.layout.canvas.width)) × \(Int(draft.layout.canvas.height)) px   ·   双指缩放")
                     .monospacedDigit().font(.caption).foregroundStyle(notice == nil ? Color.secondary : .gold)
@@ -241,7 +245,7 @@ struct Editor: View {
                         browsing = true
                     }.accessibilityIdentifier("templates.open")
                 }.buttonStyle(.bordered).font(.subheadline.weight(.medium))
-                Text("先预览，再确认套用。原项目会保留。").font(.footnote).foregroundStyle(.secondary)
+                Text("套用时自动更新照片信息，缺失项会隐藏。确认后另存为新项目。").font(.footnote).foregroundStyle(.secondary)
             }
         }
     }

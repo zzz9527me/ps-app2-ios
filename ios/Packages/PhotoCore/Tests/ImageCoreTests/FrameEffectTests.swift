@@ -21,6 +21,37 @@ private func sample(_ image: CGImage, _ x: Int, _ y: Int) throws -> [Int] {
     return (0..<4).map { Int(p[y * image.bytesPerRow + x * 4 + $0]) }
 }
 
+@Test func bandAlignmentMovesRenderedInkAtBothResolutions() throws {
+    let source = try splitPhoto()
+    var frame = Frame()
+    frame.setThickness(2000, on: .bottom)
+    frame[.bottom].hex = "FFFFFF"
+    let layout = frame.layout(400, 300)
+    var mark = Mark(kind: .icon, body: CameraEmblem.nikon.rawValue)
+    mark.hex = "000000"
+    mark.size = 7
+    for position in [BandPosition.left, .center, .right] {
+        mark.bandPosition = position
+        frame.layers = [mark]
+        let rect = Studio.bounds(mark, layout: layout)
+        for scale in [1, 2] {
+            let image = try Studio.render(source, layout: layout, frame: frame, width: 400 / scale)
+            let data = try #require(image.dataProvider?.data)
+            let ptr = try #require(CFDataGetBytePtr(data))
+            var ink = 0, outside = 0
+            for y in (300 / scale)..<image.height {
+                for x in 0..<image.width where ptr[y * image.bytesPerRow + x * 4] < 140 {
+                    ink += 1
+                    let point = CGPoint(x: x * scale, y: y * scale)
+                    if !rect.insetBy(dx: -3, dy: -3).contains(point) { outside += 1 }
+                }
+            }
+            #expect(ink > 25)
+            #expect(outside == 0)
+        }
+    }
+}
+
 @Test func fullImageBlurAndCleanForeground() throws {
     var frame = Frame()
     frame.usePhotoBackground(true)

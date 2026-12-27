@@ -22,7 +22,8 @@ actor Painter {
         guard let sample else { throw StudioError("无法加载照片。") }
         let w = max(1, Int(min(1, CGFloat(maxPixels)/max(layout.canvas.width, layout.canvas.height)) * layout.canvas.width))
         let image = try Studio.render(sample, layout: layout, frame: frame, width: w, background: background)
-        let boxes = Dictionary(uniqueKeysWithValues: frame.layers.map { ($0.id, Studio.bounds($0, layout: layout)) })
+        let boxes = Dictionary(uniqueKeysWithValues: frame.layers.filter { !$0.isMissingPhotoInfo }
+            .map { ($0.id, Studio.bounds($0, layout: layout)) })
         return Preview(image: image, rectangles: boxes, conflicts: Studio.issues(frame, layout: layout))
     }
     func fit(_ frame: Frame) throws -> Frame {
@@ -131,10 +132,11 @@ actor Painter {
         selected = id
         if let mark { side = mark.side; tool = mark.kind == .text ? 1 : 2 }
     }
-    func add(_ kind: Mark.Kind, body: String) {
+    func add(_ kind: Mark.Kind, body: String, field: PhotoField? = nil) {
         var layer = Mark(kind: kind, body: body)
+        if let field { layer.bind(field, info: shot.info, fileName: shot.name) }
         layer.side = side
-        let neighbors = frame.layers.filter { $0.side == side }
+        let neighbors = frame.layers.filter { $0.side == side && !$0.isMissingPhotoInfo }.map { freePosition($0) }
         if !neighbors.isEmpty {
             let horizontal = side == .top || side == .bottom
             let candidates = [15.0, 85.0, 50.0, 32.0, 68.0]
@@ -175,6 +177,31 @@ actor Painter {
     func modify(_ edit: (inout Mark) -> Void) {
         guard let i = frame.layers.firstIndex(where: { $0.id == selected }) else { return }
         change { edit(&$0.layers[i]) }
+    }
+    // Start a drag, copy or manual adjustment at the visible center, without typesetting on the UI thread.
+    func freePosition(_ mark: Mark) -> Mark {
+        guard mark.bandPosition != nil else { return mark }
+        var copy = mark
+        copy.bandPosition = nil
+        if let box = preview?.rectangles[mark.id], let rendered {
+            let band = rendered.layout(shot.info.width, shot.info.height).band(mark.side)
+            if !band.isEmpty {
+                copy.x = min(100, max(0, (box.midX - band.minX) / band.width * 100))
+                copy.y = min(100, max(0, (box.midY - band.minY) / band.height * 100))
+            }
+        }
+        return copy
+    }
+    func positionBinding(_ key: WritableKeyPath<Mark, Double>) -> Binding<Double> {
+        Binding(get: {
+            guard let mark = self.mark else { return 50 }
+            return self.freePosition(mark)[keyPath: key]
+        }, set: { value in
+            self.modify {
+                $0 = self.freePosition($0)
+                $0[keyPath: key] = value
+            }
+        })
     }
     func binding<T>(_ key: WritableKeyPath<Mark, T>, _ fallback: T) -> Binding<T> {
         Binding(get: { self.mark?[keyPath: key] ?? fallback }, set: { value in self.modify { $0[keyPath: key] = value } })
@@ -230,7 +257,7 @@ actor Painter {
         beforeTemplate = history
         pending = design
         selected = nil
-        var copy = design.frame
+        var copy = design.frame.applyingPhotoInfo(shot.info, fileName: shot.name)
         copy.rawExposure = frame.rawExposure
         for i in copy.layers.indices { copy.layers[i].approved = false }
         history = Timeline(copy)

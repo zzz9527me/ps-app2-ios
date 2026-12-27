@@ -43,5 +43,8 @@ public enum CameraEmblem: String, Sendable, CaseIterable {
 }
 extension Mark {
     public var emblem: CameraEmblem? { kind == .icon ? CameraEmblem(rawValue: body) : nil }
-    public var displayName: String { emblem?.label ?? body }
+    public var displayName: String {
+        if let photoField, isMissingPhotoInfo { return photoField.title + " · 已隐藏" }
+        return emblem?.label ?? body
+    }
 }

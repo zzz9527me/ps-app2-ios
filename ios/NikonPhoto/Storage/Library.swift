@@ -183,7 +183,9 @@ struct Catalog: Codable, Sendable {
                     try stage(record.key, template)
                 }
             }
-            try stage("d"+design.id.uuidString, design)
+            var stored = design
+            if stored.source == nil { stored.frame = design.frame.templateSnapshot }
+            try stage("d"+design.id.uuidString, stored)
             if image != nil {
                 if fm.fileExists(atPath: design.preview.path) {
                     try fm.copyItem(at: design.preview, to: backup)

@@ -17,10 +17,14 @@ struct BatchTarget: Identifiable, Sendable, Codable {
     func preview() async throws -> (BatchTarget, CGImage) {
         var row = self
         let painter = Painter(shot)
-        if !manual { row.frame = try await painter.fit(frame) }
+        if !manual {
+            let resolved = frame.applyingPhotoInfo(shot.info, fileName: shot.name)
+            row.frame = try await painter.fit(resolved)
+        }
         let preview = try await painter.draw(row.frame, background: "262628", maxPixels: 480)
-        row.detail = row.frame.layers.compactMap { preview.conflicts[$0.id] }.first ?? ""
-        row.state = row.detail.isEmpty ? .ready : .conflict
+        let conflict = row.frame.layers.compactMap { preview.conflicts[$0.id] }.first
+        row.detail = conflict ?? row.frame.missingInfoMessage ?? ""
+        row.state = conflict == nil ? .ready : .conflict
         return (row, preview.image)
     }
 }

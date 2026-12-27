@@ -1,5 +1,6 @@
 import SwiftUI
 import PhotoDomain
+import ImageCore
 
 enum FramePresets {
     static let groups = FrameMotif.allCases.reduce(into: [String]()) { result, motif in
@@ -36,12 +37,17 @@ enum FramePresets {
         }
         var label = Frame()
         for edge in EdgeSide.allCases { label.setThickness(edge == .bottom ? 1600 : 400, on: edge) }
-        var title = Mark(kind: .text, body: info.camera.isEmpty ? "M E M O R I E S" : String(info.camera.prefix(24)))
+        func captionLayer(_ field: PhotoField) -> Mark {
+            var mark = Mark(kind: .text, body: "")
+            mark.bind(field, info: info, fileName: shot.name)
+            return mark
+        }
+        var title = captionLayer(.journalCamera)
         title.size = 3.7
         title.bold = true
         title.y = 33
         title.width = 94
-        var caption = Mark(kind: .text, body: info.exposure.isEmpty ? info.dimensions + "   /   " + info.format : info.exposure)
+        var caption = captionLayer(.journalExposure)
         caption.size = 2.5
         caption.width = 96
         caption.hex = "5A5754"
@@ -53,7 +59,7 @@ enum FramePresets {
             print[edge].hex = "E7DECF"
             print.setThickness(edge == .bottom ? 1500 : 500, on: edge)
         }
-        var stamp = Mark(kind: .text, body: info.date.isEmpty ? "PHOTO  JOURNAL" : String(info.date.prefix(10)).replacingOccurrences(of: ":", with: "  /  "))
+        var stamp = captionLayer(.journalDate)
         stamp.font = "Georgia"
         stamp.tracking = 0.15
         stamp.hex = "483F36"
@@ -82,7 +88,11 @@ enum FramePresets {
             item.tracking = tracking
             return item
         }
-        let date = info.date.isEmpty ? "PHOTO DIARY" : String(info.date.prefix(10)).replacingOccurrences(of: ":", with: ".")
+        func dateLine(_ field: PhotoField, _ size: Double, _ hex: String, y: Double, tracking: Double) -> Mark {
+            var item = line("", "Menlo-Regular", size, hex, y: y, tracking: tracking)
+            item.bind(field, info: info, fileName: shot.name)
+            return item
+        }
         let instant = paper("FFFCF5", inset: 540, bottom: 2180, trim: .stripe,
                             marks: [line("a good day", "SnellRoundhand-Bold", 6.2, "4D443F", y: 62)])
         let dusk = paper("21232A", inset: 1550, trim: .lift, blur: PhotoBackdrop(strength: 56, light: -23))
@@ -93,7 +103,7 @@ enum FramePresets {
         film.linked = false
         for edge in [EdgeSide.left, .right] { film.setThickness(290, on: edge) }
         let mail = paper("F8F0DC", inset: 680, bottom: 1730, trim: .post,
-                         marks: [line("POSTCARD   /   " + date, "Menlo-Regular", 2.8, "76564B", y: 43, tracking: 0.1)])
+                         marks: [dateLine(.postcardDate, 2.8, "76564B", y: 43, tracking: 0.1)])
         var heart = Mark(kind: .icon, body: "♥︎")
         heart.size = 5.4
         heart.hex = "AB465D"
@@ -103,7 +113,7 @@ enum FramePresets {
         let blue = paper("567184", inset: 1000, trim: .finder)
         let forest = paper("233E37", inset: 380, bottom: 2150, marks: [
             line("In the woods", "Georgia-Italic", 5.2, "F7EEDA", y: 36),
-            line(date, "Menlo-Regular", 2.4, "B4CBAC", y: 72, tracking: 0.16)
+            dateLine(.diaryDate, 2.4, "B4CBAC", y: 72, tracking: 0.16)
         ])
         var spine = line("P H O T O    /    A R C H I V E", "HelveticaNeue-Bold", 2.8, "613925")
         spine.side = .right

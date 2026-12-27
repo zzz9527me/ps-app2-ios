@@ -54,6 +54,12 @@ private struct Typeset {
             }
         }
     }
+    func bounds(for mark: Mark, layout: Layout) -> CGRect {
+        let box = CGRect(x: -width/2, y: -height/2, width: width, height: height)
+            .applying(CGAffineTransform(rotationAngle: mark.rotation * .pi / 180))
+        let center = layout.center(mark, rotatedSize: box.size)
+        return box.offsetBy(dx: center.x, dy: center.y)
+    }
     func draw(in ctx: CGContext, mark: Mark) {
         if let emblem = mark.emblem {
             emblem.draw(in: ctx, height: height, hex: mark.hex, opacity: mark.opacity)
@@ -72,16 +78,13 @@ private struct Typeset {
 
 extension Studio {
     public static func bounds(_ mark: Mark, layout: Layout) -> CGRect {
-        let set = Typeset(mark, layout)
-        let center = layout.center(mark)
-        let box = CGRect(x: -set.width/2, y: -set.height/2, width: set.width, height: set.height)
-        return box.applying(CGAffineTransform(rotationAngle: mark.rotation * .pi / 180))
-            .offsetBy(dx: center.x, dy: center.y)
+        guard !mark.isMissingPhotoInfo else { return .null }
+        return Typeset(mark, layout).bounds(for: mark, layout: layout)
     }
 
     public static func issues(_ frame: Frame, layout: Layout) -> [UUID: String] {
         var result = [UUID: String]()
-        for m in frame.layers {
+        for m in frame.layers where !m.isMissingPhotoInfo {
             let bounds = bounds(m, layout: layout)
             if layout.band(m.side).isEmpty {
                 result[m.id] = "请启用\(m.side.name)边并增加厚度"
@@ -125,13 +128,14 @@ extension Studio {
         ctx.draw(image, in: CGRect(origin: .zero, size: layout.photo.size))
         ctx.restoreGState()
         ctx.setShouldAntialias(true)
-        for m in frame.layers {
+        for m in frame.layers where !m.isMissingPhotoInfo {
             try Task.checkCancellation()
-            let center = layout.center(m)
+            let set = Typeset(m, layout)
+            let rect = set.bounds(for: m, layout: layout)
             ctx.saveGState()
-            ctx.translateBy(x: center.x, y: center.y)
+            ctx.translateBy(x: rect.midX, y: rect.midY)
             ctx.rotate(by: m.rotation * .pi / 180)
-            Typeset(m, layout).draw(in: ctx, mark: m)
+            set.draw(in: ctx, mark: m)
             ctx.restoreGState()
         }
         guard let result = ctx.makeImage() else { throw StudioError("内存不足，请尝试较小的尺寸。") }

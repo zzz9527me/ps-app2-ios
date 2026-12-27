@@ -86,7 +86,7 @@ struct CanvasView: View {
     private func drag(_ origin: CGPoint, _ scale: CGFloat, _ image: CGSize, _ viewport: CGSize) -> some Gesture {
         DragGesture(minimumDistance: 4).onChanged { value in
             if moving == nil && !draft.editing {
-                moving = hit(value.startLocation, origin, scale)
+                moving = hit(value.startLocation, origin, scale).map { draft.freePosition($0) }
                 if let moving { draft.select(moving.id) }
                 draft.editingChanged(true)
             }
@@ -94,6 +94,7 @@ struct CanvasView: View {
                 let rect = draft.layout.band(moving.side)
                 guard !rect.isEmpty else { return }
                 draft.modify {
+                    $0.bandPosition = nil
                     $0.x = min(100,max(0, moving.x + value.translation.width/scale/rect.width*100))
                     $0.y = min(100,max(0, moving.y + value.translation.height/scale/rect.height*100))
                 }

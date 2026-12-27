@@ -74,6 +74,36 @@ final class LaunchTests: XCTestCase {
     }
 
     @MainActor
+    func testPhotoFieldAndLayerAlignmentControls() {
+        let app = isolatedApp()
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "show-text"]
+        app.launch()
+        let alignment = app.buttons["align.right"]
+        XCTAssertTrue(alignment.waitForExistence(timeout: 15))
+        alignment.tap()
+        XCTAssertTrue(alignment.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        app.buttons["photo.insert"].tap()
+        let fileName = app.buttons["文件名"]
+        XCTAssertTrue(fileName.waitForExistence(timeout: 5))
+        fileName.tap()
+        let left = app.buttons["align.left"]
+        XCTAssertTrue(left.waitForExistence(timeout: 5))
+        left.tap()
+        XCTAssertTrue(left.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        XCTAssertTrue(app.buttons["layer.editText"].label.contains("暮色山湖.jpg"))
+        app.buttons["photo.source"].tap()
+        app.buttons["转为固定文字"].tap()
+        app.buttons["tool.2"].tap()
+        app.buttons["icon.★"].tap()
+        let center = app.buttons["align.center"]
+        XCTAssertTrue(center.waitForExistence(timeout: 5))
+        if !center.isHittable { app.swipeUp() }
+        center.tap()
+        XCTAssertTrue(center.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+    }
+
+    @MainActor
     func testExportAfterThicknessDragUsesUpdatedCanvas() throws {
         let app = isolatedApp()
         app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "show-studio"]

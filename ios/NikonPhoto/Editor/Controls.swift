@@ -172,14 +172,17 @@ struct MarkPanel: View {
             if let m = draft.mark, m.kind == kind {
                 HStack {
                     if kind == .text {
-                        Button { creating = false; text = m.body; writing = true } label: { Label(m.body, systemImage: "pencil").lineLimit(1) }
+                        Button { creating = false; text = m.body; writing = true } label: {
+                            Label(m.displayName, systemImage: "pencil").lineLimit(1).truncationMode(.middle)
+                        }.accessibilityIdentifier("layer.editText")
+                        fieldMenu(m)
                     }
                     if let emblem = m.emblem {
                         Text(emblem.label).fontWeight(.semibold)
                     }
                     Spacer()
                     Button("复制") {
-                        var copy = m
+                        var copy = draft.freePosition(m)
                         copy.id = UUID()
                         copy.x = copy.x <= 90 ? copy.x+5 : copy.x-5
                         copy.approved = false
@@ -189,9 +192,7 @@ struct MarkPanel: View {
                         draft.change { $0.layers.removeAll { $0.id == m.id } }; draft.selected = nil
                     }
                 }.font(.subheadline).frame(minHeight: 38)
-                Picker("位置", selection: draft.binding(\.side, .bottom)) {
-                    ForEach(EdgeSide.allCases, id: \.self) { Text($0.name).tag($0) }
-                }.pickerStyle(.segmented)
+                LayerPlacement(draft: draft, mark: m)
                 adjust("大小", \.size, 0.5...50)
                 if kind == .icon {
                     let rect = draft.layout.band(m.side)
@@ -200,8 +201,8 @@ struct MarkPanel: View {
                 }
                 Paint(hex: draft.binding(\.hex, m.hex))
                 if kind == .text { typography }
-                adjust("水平", \.x, 0...100)
-                adjust("垂直", \.y, 0...100)
+                Adjustment(title: "水平", value: draft.positionBinding(\.x), range: 0...100, onEdit: draft.editingChanged)
+                Adjustment(title: "垂直", value: draft.positionBinding(\.y), range: 0...100, onEdit: draft.editingChanged)
                 adjust("旋转", \.rotation, -180...180, step: 1, suffix: "°")
                 adjust("不透明度", \.opacity, 0...1, step: 0.01, suffix: "")
             } else {
@@ -212,21 +213,50 @@ struct MarkPanel: View {
         .sheet(isPresented: $writing) {
             NavigationStack {
                 TextEditor(text: $text).font(.title3).padding().navigationTitle("编辑文字").navigationBarTitleDisplayMode(.inline)
+                    .safeAreaInset(edge: .bottom) {
+                        if !creating, draft.mark?.photoField != nil {
+                            Text("改写内容后将转为固定文字，不再随照片更新。")
+                                .font(.footnote).foregroundStyle(.secondary).padding()
+                        }
+                    }
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) { Button("取消") { writing = false } }
                         ToolbarItem(placement: .confirmationAction) {
                             Button("完成") {
                                 if creating {
-                                    draft.add(.text, body: text)
+                                    let source: PhotoField? = style == .date ? .date : style == .exposure ? .exposure : nil
+                                    let follow = source?.value(in: draft.shot.info, fileName: draft.shot.name) == text
+                                    draft.add(.text, body: text, field: follow ? source : nil)
                                     if let style { draft.modify { style.apply(to: &$0) } }
-                                }
-                                else { draft.modify { $0.body = text } }
+                                } else { draft.modify { $0.editText(text) } }
                                 writing = false
                             }.disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || text.count > 500)
                         }
                     }
             }.presentationDetents([.medium, .large])
         }
+    }
+    private func fieldMenu(_ mark: Mark) -> some View {
+        Menu {
+            Section("随照片更新，缺失时隐藏") {
+                ForEach(PhotoField.insertable, id: \.self) { field in
+                    Button(field.title) {
+                        draft.modify { $0.bind(field, info: draft.shot.info, fileName: draft.shot.name) }
+                    }
+                }
+            }
+            if mark.photoField != nil {
+                Button("转为固定文字", systemImage: "textformat") {
+                    draft.modify { $0.photoField = nil }
+                }.disabled(mark.isMissingPhotoInfo)
+            }
+        } label: {
+            Label(mark.photoField?.title ?? "固定", systemImage: mark.photoField == nil ? "textformat" : "arrow.triangle.2.circlepath")
+                .font(.caption.weight(.medium)).lineLimit(1).fixedSize()
+                .padding(.horizontal, 9).frame(height: 32)
+                .background(Color.white.opacity(0.08), in: Capsule())
+        }.accessibilityIdentifier("photo.source")
+            .accessibilityValue(mark.photoField?.title ?? "固定")
     }
     private var textActions: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -236,13 +266,12 @@ struct MarkPanel: View {
                 }.buttonStyle(.bordered)
                 Spacer()
                 Menu("插入信息", systemImage: "camera") {
-                    let info = draft.shot.info
-                    Button("文件名") { draft.add(.text, body: draft.shot.name) }
-                    if !info.camera.isEmpty { Button("机型") { draft.add(.text, body: info.camera) } }
-                    if !info.lens.isEmpty { Button("镜头") { draft.add(.text, body: info.lens) } }
-                    if !info.exposure.isEmpty { Button("拍摄参数") { draft.add(.text, body: info.exposure) } }
-                    if !info.date.isEmpty { Button("拍摄日期") { draft.add(.text, body: String(info.date.prefix(10))) } }
-                }
+                    Section("随照片更新，缺失时隐藏") {
+                        ForEach(PhotoField.insertable, id: \.self) { field in
+                            Button(field.title) { draft.add(.text, body: "", field: field) }
+                        }
+                    }
+                }.accessibilityIdentifier("photo.insert")
             }.font(.subheadline)
             HStack(spacing: 7) {
                 ForEach(LetterStyle.allCases, id: \.rawValue) { preset in
@@ -330,9 +359,12 @@ struct MarkPanel: View {
                 Toggle("粗体", isOn: draft.binding(\.bold, false))
                 Toggle("斜体", isOn: draft.binding(\.italic, false))
             }.toggleStyle(.button)
-            Picker("对齐", selection: draft.binding(\.alignment, 1)) {
-                Text("左对齐").tag(0); Text("居中").tag(1); Text("右对齐").tag(2)
-            }.pickerStyle(.segmented)
+            HStack {
+                Text("段落").font(.subheadline)
+                Picker("段落对齐", selection: draft.binding(\.alignment, 1)) {
+                    Text("左对齐").tag(0); Text("居中").tag(1); Text("右对齐").tag(2)
+                }.pickerStyle(.segmented)
+            }
             adjust("框宽", \.width, 1...100)
             adjust("字距", \.tracking, -0.1...1, step: 0.01, suffix: "em")
             adjust("行距", \.leading, 0...2, step: 0.01, suffix: "em")

@@ -10,7 +10,7 @@ extension Studio {
         for i in result.layers.indices { result.layers[i].approved = false }
         // A little extra room on unusually thin bands preserves legibility before scaling down.
         for edge in EdgeSide.allCases where result[edge].enabled && result[edge].thickness > 0 {
-            let largest = result.layers.filter { $0.side == edge }.map(\.size).max() ?? 0
+            let largest = result.layers.filter { $0.side == edge && !$0.isMissingPhotoInfo }.map(\.size).max() ?? 0
             let target = min(700, Int((largest * 13).rounded(.up)) * 10)
             if target > result[edge].thickness, !result.linked {
                 result.setThickness(target, on: edge)

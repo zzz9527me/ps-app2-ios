@@ -33,7 +33,7 @@ import ImageCore
                             "show-gold": "黑金典藏", "show-finder": "雾蓝取景", "show-forest": "森林日记",
                             "show-folio": "侧栏画册"]
             let example = args.compactMap { examples[$0] }.first
-            let editorScreens = ["studio", "export", "templates", "text", "icons", "brands", "library", "collection"]
+            let editorScreens = ["studio", "aligned", "export", "templates", "text", "icons", "brands", "library", "collection"]
             if example != nil || editorScreens.contains(where: { args.contains("show-"+$0) }) {
                 try await sample()
                 if let shot = editor?.shot {
@@ -54,6 +54,16 @@ import ImageCore
                             }
                             try Data().write(to: folder.appendingPathComponent("complete"))
                         }.value
+                    }
+                    if args.contains("show-aligned") {
+                        var example = Frame.signature
+                        example.layers[0].bandPosition = .left
+                        var name = Mark(kind: .text, body: "")
+                        name.bind(.fileName, info: shot.info, fileName: shot.name)
+                        name.bandPosition = .right
+                        name.size = 3.5
+                        example.layers.append(name)
+                        editor?.initial = example
                     }
                     if args.contains("show-brands") {
                         var example = Frame.signature

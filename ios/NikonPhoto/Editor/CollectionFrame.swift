@@ -7,13 +7,7 @@ enum CollectionFrame {
         let cream = "FFF8E8", ink = "222327", black = "101116", white = "FFFFFF"
         let serif = "Georgia", italic = "Georgia-Italic", mono = "Menlo-Regular"
         let heavy = "HelveticaNeue-Bold", script = "SnellRoundhand-Bold"
-        func cleaned(_ text: String, fallback: String, max count: Int) -> String {
-            let clean = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-            return clean.isEmpty ? fallback : String(clean.prefix(count))
-        }
-        let camera = cleaned(info.camera, fallback: "PHOTO  /  " + info.format, max: 19)
-        let exposure = cleaned(info.exposure, fallback: info.dimensions + " px", max: 40)
-        let date = cleaned(info.date, fallback: "PHOTO DIARY", max: 10).replacingOccurrences(of: ":", with: ".")
+        let camera = PhotoField.compactCamera, exposure = PhotoField.compactExposure, date = PhotoField.diaryDate
         func line(_ body: String, _ font: String, _ size: Double, _ hex: String, y: Double = 50,
                   x: Double = 50, on side: EdgeSide = .bottom, spacing: Double = 0) -> Mark {
             var m = Mark(kind: .text, body: body)
@@ -27,6 +21,12 @@ enum CollectionFrame {
             m.width = 96
             if side == .right || side == .left { m.rotation = side == .right ? 90 : -90 }
             return m
+        }
+        func caption(_ field: PhotoField, _ font: String, _ size: Double, _ hex: String, y: Double = 50,
+                  x: Double = 50, on side: EdgeSide = .bottom, spacing: Double = 0) -> Mark {
+            var mark = line("", font, size, hex, y: y, x: x, on: side, spacing: spacing)
+            mark.bind(field, info: info, fileName: "")
+            return mark
         }
         func frame(_ hex: String, _ inset: Int, bottom: Int? = nil, top: Int? = nil,
                    left: Int? = nil, right: Int? = nil, blur: PhotoBackdrop? = nil,
@@ -51,22 +51,19 @@ enum CollectionFrame {
         switch motif {
         case .shutter:
             return frame(white, 240, bottom: 1620, [
-                line(camera, heavy, 3.8, ink, y: 33, x: 55),
-                line(exposure, mono, 2.25, "515256", y: 70, x: 55)])
+                caption(camera, heavy, 3.8, ink, y: 33, x: 55),
+                caption(exposure, mono, 2.25, "515256", y: 70, x: 55)])
         case .split:
-            let brand = CameraEmblem.allCases.first { !$0.isBadge && info.camera.localizedCaseInsensitiveContains($0.word) }
-            var title = line(brand?.rawValue ?? camera, heavy, 3.5, white, x: 18)
-            if brand != nil { title.kind = .icon }
-            else { title.body = info.camera.isEmpty ? info.format : String(camera.prefix(10)) }
+            let title = caption(.splitBrand, heavy, 3.5, white, x: 18)
             return frame(white, 0, bottom: 1370, [
-                title, line(String(exposure.prefix(36)), mono, 2.25, ink, x: 68)])
+                title, caption(.splitExposure, mono, 2.25, ink, x: 68)])
         case .ruler:
             return frame("292D30", 340, right: 1300, [
-                line(camera + "   /   " + String(exposure.prefix(24)), mono, 2.3, white, x: 65, on: .right)])
+                caption(.cameraAndExposure, mono, 2.3, white, x: 65, on: .right)])
         case .target:
-            return frame("191B20", 760, bottom: 1360, [line(camera, heavy, 3.7, white, spacing: 0.06)])
+            return frame("191B20", 760, bottom: 1360, [caption(camera, heavy, 3.7, white, spacing: 0.06)])
         case .time:
-            return frame("211B1F", 420, bottom: 1220, [line(date, mono, 4.6, "FF9D55", x: 76)])
+            return frame("211B1F", 420, bottom: 1220, [caption(date, mono, 4.6, "FF9D55", x: 76)])
         case .dots:
             return frame(white, 550, bottom: 1660)
         case .strip:
@@ -82,7 +79,7 @@ enum CollectionFrame {
         case .tape:
             return frame("E8D7B9", 940, bottom: 1860, [line("今天的风景", serif, 4.0, "5A4639", spacing: 0.18)])
         case .pocket:
-            return frame("415951", 1020, bottom: 2130, [line(date, mono, 3.2, cream, spacing: 0.18)])
+            return frame("415951", 1020, bottom: 2130, [caption(date, mono, 3.2, cream, spacing: 0.18)])
         case .lace:
             return frame("FFF9F0", 810, bottom: 1760, [line("With love", italic, 5.4, "923B50", y: 42)])
         case .tiny:
@@ -101,10 +98,10 @@ enum CollectionFrame {
             return frame("25111D", 750, bottom: 1320, [line("AFTERGLOW", italic, 3.5, cream, spacing: 0.22)])
         case .vhs:
             return frame("242338", 510, bottom: 1090, top: 1100, [
-                line("PLAY   ▶", mono, 3.2, white, x: 19, on: .top), line(date, mono, 3.2, white, x: 74)])
+                line("PLAY   ▶", mono, 3.2, white, x: 19, on: .top), caption(date, mono, 3.2, white, x: 74)])
         case .glass:
             return frame(white, 1230, bottom: 2460, blur: .init(strength: 72, light: 16),
-                         [line(camera, heavy, 4.2, ink), line(exposure, mono, 2.3, ink, y: 71)])
+                         [caption(camera, heavy, 4.2, ink), caption(exposure, mono, 2.3, ink, y: 71)])
         case .prism:
             return frame("314157", 1350, blur: .init(strength: 38, light: -28))
         case .bokeh:
@@ -139,7 +136,7 @@ enum CollectionFrame {
             return frame("F5EFDE", 630, bottom: 2720, [line("THE GREAT OUTDOORS", heavy, 3.5, "23453E", y: 22, spacing: 0.14)])
         case .plane:
             return frame("F4F3EA", 360, bottom: 2200, [line("BOARDING PASS", heavy, 4.2, "193552", y: 37, x: 44),
-                line(date, mono, 2.8, "475976", y: 69, x: 44)])
+                caption(date, mono, 2.8, "475976", y: 69, x: 44)])
         case .stamp:
             return frame("F5E2C5", 640, bottom: 2300, [line("Bon voyage", script, 7.2, "624331", x: 40)])
         case .atlas:
@@ -147,7 +144,7 @@ enum CollectionFrame {
         case .news:
             return frame("F5F1E4", 440, bottom: 1100, top: 1790, [
                 line("The Daily Light", "Georgia-Bold", 8.6, ink, on: .top),
-                line(date, mono, 2.9, ink)])
+                caption(date, mono, 2.9, ink)])
         case .cover:
             return frame("FAE8E1", 360, bottom: 1210, top: 1960, [
                 line("MUSE", "TimesNewRomanPS-BoldMT", 15, "992635", on: .top, spacing: 0.16),

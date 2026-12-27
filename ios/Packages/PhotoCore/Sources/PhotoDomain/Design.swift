@@ -28,6 +28,9 @@ public struct Mark: Identifiable, Codable, Equatable, Sendable {
     public var id = UUID()
     public var kind: Kind
     public var body: String
+    // Absent on legacy layers, which retain their literal text and percentage coordinates.
+    public var photoField: PhotoField?
+    public var bandPosition: BandPosition?
     public var side = EdgeSide.bottom
     public var x = 50.0, y = 50.0, size = 4.0, width = 70.0
     public var rotation = 0.0, opacity = 1.0, tracking = 0.0, leading = 0.15
@@ -121,9 +124,16 @@ public struct Layout: Sendable {
         case .right: CGRect(x: photo.maxX, y: photo.minY, width: canvas.width - photo.maxX, height: photo.height)
         }
     }
-    public func center(_ mark: Mark) -> CGPoint {
+    public func center(_ mark: Mark, rotatedSize: CGSize) -> CGPoint {
         let rect = band(mark.side)
-        return CGPoint(x: rect.minX + rect.width * mark.x / 100, y: rect.minY + rect.height * mark.y / 100)
+        guard let position = mark.bandPosition else {
+            return CGPoint(x: rect.minX + rect.width * mark.x / 100, y: rect.minY + rect.height * mark.y / 100)
+        }
+        // Center on an axis when the available space is too small for the normal inset.
+        let inset = short * 0.02
+        let dx = max(0, (rect.width - rotatedSize.width) / 2 - inset)
+        let dy = max(0, (rect.height - rotatedSize.height) / 2 - inset)
+        return CGPoint(x: rect.midX + dx * position.direction.x, y: rect.midY + dy * position.direction.y)
     }
     public func height(for width: Int) -> Int {
         max(1, Int((canvas.height * CGFloat(width) / canvas.width).rounded()))
