@@ -21,10 +21,6 @@ fi
 xcrun simctl boot "$id" || true
 args=(-project ios/NikonPhoto.xcodeproj -scheme NikonPhoto -configuration Debug -destination "platform=iOS Simulator,id=$id" -derivedDataPath "$derived")
 xcodebuild -list -project ios/NikonPhoto.xcodeproj
-status=0
-xcodebuild "${args[@]}" -parallel-testing-enabled NO -only-testing:NikonPhotoUITests/LaunchTests/testExportAfterThicknessDragUsesUpdatedCanvas -only-testing:NikonPhotoUITests/LaunchTests/testPhotoCornerControlsUndoResetAndExport test || status=$?
-xcrun simctl spawn "$id" log show --last 5m --style compact --predicate 'process == "NikonPhoto" AND eventMessage CONTAINS "PREVIEW_TRACE"' | head -n 160
-exit "$status"
 # Public test inputs stay on the runner, outside all synchronized production groups.
 if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
     export NIKON_TRIAL_SAMPLES="$RUNNER_TEMP/nikon-trial-samples"

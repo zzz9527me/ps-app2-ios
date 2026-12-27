@@ -6,20 +6,37 @@ import Foundation
 /// One soft layer owned by the preview's rendering actor. Tint, borders and the
 /// rounded mask are composited separately and do not invalidate this image.
 public final class PreviewBackdropCache {
-    private var entry: (source: CGImage, canvas: CGSize, output: CGSize, strength: Double, image: CGImage)?
+    // A nil canvas identifies the uncropped, interactive layer. Never return it as a final render.
+    private var entry: (source: CGImage, canvas: CGSize?, output: CGSize, strength: Double, image: CGImage)?
 
     public init() {}
 
-    func blurred(_ source: CGImage, settings: PhotoBackdrop, canvas: CGSize, output: CGSize,
-                 interactive: Bool) throws -> CGImage {
-        if let entry, entry.source === source, entry.canvas == canvas, entry.strength == settings.strength,
-           entry.output == output || (interactive && entry.output.width >= output.width &&
-                                      entry.output.height >= output.height) {
-            return entry.image
+    func layer(_ source: CGImage, settings: PhotoBackdrop, canvas: CGRect, output: CGSize,
+               interactive: Bool) throws -> (CGImage, CGRect) {
+        if let entry, entry.source === source, entry.strength == settings.strength {
+            if entry.canvas == canvas.size,
+               entry.output == output || (interactive && entry.output.width >= output.width &&
+                                          entry.output.height >= output.height) {
+                return (entry.image, canvas)
+            }
+            if interactive && entry.canvas == nil {
+                return (entry.image, fillRect(source, canvas))
+            }
         }
-        let image = try FrameBackground.blurred(source, settings, output: output)
-        entry = (source, canvas, output, settings.strength, image)
-        return image
+
+        // Thickness changes the canvas on every tick. Blur the whole image once and
+        // move only the crop while dragging, keeping the original aspect ratio.
+        let size = interactive ? CGSize(width: source.width, height: source.height) : output
+        let image = try FrameBackground.blurred(source, settings, output: size, interactive: interactive)
+        entry = (source, interactive ? nil : canvas.size, size, settings.strength, image)
+        return (image, interactive ? fillRect(source, canvas) : canvas)
+    }
+
+    private func fillRect(_ image: CGImage, _ canvas: CGRect) -> CGRect {
+        let w = CGFloat(image.width), h = CGFloat(image.height)
+        let scale = max(canvas.width / w, canvas.height / h)
+        return CGRect(x: canvas.midX - w * scale / 2, y: canvas.midY - h * scale / 2,
+                      width: w * scale, height: h * scale)
     }
 }
 
@@ -56,15 +73,15 @@ enum FrameBackground {
         ctx.clip()
         if let settings = frame.backdrop {
             try Task.checkCancellation()
-            let backdrop = try previewCache?.blurred(image, settings: settings, canvas: layout.canvas.size,
-                                                     output: output, interactive: interactive)
-                ?? blurred(image, settings, output: output)
+            let (backdrop, target) = try previewCache?.layer(image, settings: settings, canvas: layout.canvas,
+                                                             output: output, interactive: interactive)
+                ?? (blurred(image, settings, output: output), layout.canvas)
             try Task.checkCancellation()
             ctx.saveGState()
             ctx.interpolationQuality = .high
             ctx.translateBy(x: 0, y: layout.canvas.height)
             ctx.scaleBy(x: 1, y: -1)
-            ctx.draw(backdrop, in: layout.canvas)
+            ctx.draw(backdrop, in: target)
             ctx.restoreGState()
             let tint = min(1, abs(settings.light) / 100)
             if tint > 0 {
@@ -90,15 +107,16 @@ enum FrameBackground {
         }
     }
 
-    fileprivate static func blurred(_ source: CGImage, _ settings: PhotoBackdrop, output: CGSize) throws -> CGImage {
-        // Cap only the soft layer. Use a relative radius at preview, thumbnail and export sizes.
-        let factor = min(1, 1600 / max(output.width, output.height))
+    fileprivate static func blurred(_ source: CGImage, _ settings: PhotoBackdrop, output: CGSize,
+                                    interactive: Bool = false) throws -> CGImage {
+        // The foreground is always drawn separately from this soft layer.
+        let factor = min(1, (interactive ? 384 : 1600) / max(output.width, output.height))
         let w = max(1, (output.width * factor).rounded())
         let h = max(1, (output.height * factor).rounded())
         let ratio = max(w / CGFloat(source.width), h / CGFloat(source.height))
         let input = CIImage(cgImage: source)
         let scaled = input.transformed(by: CGAffineTransform(scaleX: ratio, y: ratio),
-                                       highQualityDownsample: true)
+                                       highQualityDownsample: !interactive)
         let rect = CGRect(x: scaled.extent.midX - w/2, y: scaled.extent.midY - h/2,
                           width: w, height: h)
         let radius = max(0.5, min(w, h) * min(100, max(1, settings.strength)) / 1400)

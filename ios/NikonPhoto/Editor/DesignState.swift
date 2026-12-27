@@ -83,7 +83,7 @@ actor Painter {
     var preview: Preview?
     var rendered: Frame?
     var error: String?
-    // One SwiftUI task per gesture. A new gesture can start before SwiftUI observes release.
+    // Two rapid drags can overlap a render even when they start at the same value.
     enum PreviewRequest: Equatable {
         case interactive(Int)
         case full(Frame)
@@ -102,10 +102,15 @@ actor Painter {
     var canRequestExport: Bool { pending == nil && rendered != nil && preview?.conflicts.isEmpty == true }
     var ready: Bool { !editing && !provisional && rendered == frame && preview?.conflicts.isEmpty == true }
     func requestExport() {
-        NSLog("PREVIEW_TRACE export editing=\(editing) temporary=\(provisional) match=\(rendered == frame) ready=\(ready) valid=\(canRequestExport)")
         guard canRequestExport else { return }
-        if ready { exporting = true }
-        else { exportAfterDraw = true }
+        // Export is a commit point even if the slider's end event is delayed or interrupted.
+        editingChanged(false)
+        if ready {
+            exporting = true
+        } else {
+            exportAfterDraw = true
+            previewChanges?.yield(())
+        }
     }
 
     init(_ session: Session) {
@@ -138,15 +143,13 @@ actor Painter {
     }
     func editingChanged(_ value: Bool) {
         guard value != editing else { return }
-        NSLog("PREVIEW_TRACE editing=\(value) gesture=\(gesture)")
         editing = value
         if value {
             gesture += 1
         } else {
-            previewChanges?.finish()
-            previewChanges = nil
             history.commit(frame)
         }
+        previewChanges?.yield(())
     }
     func undo(_ redo: Bool = false) {
         editingChanged(false)
@@ -298,34 +301,31 @@ actor Painter {
         selected = nil
     }
     func updatePreview() async {
-        NSLog("PREVIEW_TRACE update editing=\(editing) temporary=\(provisional) match=\(rendered == frame) cancelled=\(Task.isCancelled)")
-        defer { NSLog("PREVIEW_TRACE finished editing=\(editing) temporary=\(provisional) match=\(rendered == frame) cancelled=\(Task.isCancelled)") }
         guard !Task.isCancelled else { return }
-        guard editing else {
-            if !provisional, rendered == frame, !exportAfterDraw { return }
-            await draw()
-            return
-        }
-
-        // Keep only one wake-up while the painter is busy. A still finger does no work.
-        let request = previewRequest
+        // One consumer for the entire editor lifetime. The latest state wins even
+        // when SwiftUI coalesces several changes and release into a single update.
         let (changes, signal) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
         previewChanges = signal
         defer { signal.finish() }
         signal.yield(())
         for await _ in changes {
-            guard !Task.isCancelled, previewRequest == request else { return }
-            guard rendered != frame else { continue }
+            guard !Task.isCancelled else { return }
+            if rendered == frame && (editing || (!provisional && !exportAfterDraw)) { continue }
             let next = ContinuousClock.now.advanced(by: .milliseconds(16))
+            if !editing, provisional, rendered != frame, frame.backdrop != nil {
+                // Show the exact release position before an expensive full-size blur.
+                await draw(quick: true)
+                guard !Task.isCancelled, !editing else { continue }
+            }
             await draw()
-            try? await Task.sleep(until: next, clock: .continuous)
+            if editing { try? await Task.sleep(until: next, clock: .continuous) }
         }
     }
 
-    func draw() async {
+    func draw(quick: Bool = false) async {
         let current = frame
         let request = previewRequest
-        let interactive = editing
+        let interactive = quick || editing
         do {
             let output = try await painter.draw(current, interactive: interactive)
             // A completed intermediate image is useful within this drag only. Full renders
@@ -334,7 +334,6 @@ actor Painter {
             preview = output
             rendered = current
             provisional = interactive
-            NSLog("PREVIEW_TRACE publish editing=\(editing) temporary=\(provisional) match=\(rendered == frame) ready=\(ready)")
             if !interactive && exportAfterDraw {
                 exportAfterDraw = false
                 exporting = canRequestExport

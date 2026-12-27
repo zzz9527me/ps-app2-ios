@@ -54,8 +54,8 @@ struct Editor: View {
         .onChange(of: phase) { _, value in
             if value != .active, accept == nil, !saving { draft.schedule(library, now: true) }
         }
-        .task(id: draft.previewRequest) {
-            await draft.updatePreview()
+        .task {
+            await draft.draw()
             #if DEBUG && targetEnvironment(simulator)
             if draft.ready && !previewed {
                 previewed = true
@@ -68,6 +68,7 @@ struct Editor: View {
                 if args.contains("show-export") { draft.requestExport() }
             }
             #endif
+            await draft.updatePreview()
         }
         .sheet(isPresented: $browsing) {
             TemplateBrowser(draft: draft)

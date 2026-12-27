@@ -37,7 +37,7 @@ import Foundation
         let url = try XCTUnwrap(Bundle.main.url(forResource: "Alpenglow", withExtension: "jpg"))
         let (shot, _) = try await store.ingest(url, name: nil)
         let draft = Draft(Session(shot: shot, initial: .signature))
-        await draft.updatePreview()
+        await draft.draw()
         let original = try XCTUnwrap(draft.preview?.image)
         draft.editingChanged(true)
         draft.change { $0.photoCornerPercent = 12 }
@@ -49,11 +49,40 @@ import Foundation
         draft.requestExport()
         XCTAssertFalse(draft.ready)
         XCTAssertFalse(draft.exporting)
-        await draft.updatePreview()
+        await draft.draw()
         XCTAssertTrue(draft.ready)
         XCTAssertTrue(draft.exporting)
         XCTAssertEqual(draft.preview?.image.width, original.width)
         XCTAssertEqual(draft.preview?.image.height, original.height)
+    }
+
+    func testExportCommitsInterruptedSliderAndWakesIdlePreview() async throws {
+        let store = try await Vault.open()
+        let url = try XCTUnwrap(Bundle.main.url(forResource: "Alpenglow", withExtension: "jpg"))
+        let (shot, _) = try await store.ingest(url, name: nil)
+        let draft = Draft(Session(shot: shot, initial: .signature))
+        await draft.draw()
+        let original = draft.frame
+        let job = Task { await draft.updatePreview() }
+        defer { job.cancel() }
+        draft.editingChanged(true)
+        draft.change { $0.photoCornerPercent = 25 }
+        try await waitUntil { draft.rendered == draft.frame }
+        XCTAssertFalse(draft.ready)
+        draft.requestExport()
+        try await waitUntil { draft.exporting }
+        XCTAssertTrue(draft.ready)
+        draft.editingChanged(false)
+        draft.undo()
+        XCTAssertEqual(draft.frame, original)
+    }
+
+    private func waitUntil(_ completed: () -> Bool) async throws {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while !completed() && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        XCTAssertTrue(completed())
     }
 
     private func exercise(_ label: String, initial: Frame, change: (inout Frame, Int) -> Void) async throws {
@@ -61,20 +90,11 @@ import Foundation
         let url = try XCTUnwrap(Bundle.main.url(forResource: "Alpenglow", withExtension: "jpg"))
         let (shot, _) = try await store.ingest(url, name: nil)
         let draft = Draft(Session(shot: shot, initial: initial))
-        await draft.updatePreview()
+        await draft.draw()
         XCTAssertTrue(draft.ready)
 
-        // Reproduce SwiftUI task(id:) cancellation when the observed input changes.
-        var previous = draft.previewRequest
-        var job: Task<Void, Never>?
-        defer { job?.cancel() }
-        func refresh() {
-            let next = draft.previewRequest
-            guard previous != next else { return }
-            previous = next
-            job?.cancel()
-            job = Task { await draft.updatePreview() }
-        }
+        let job = Task { await draft.updatePreview() }
+        defer { job.cancel() }
 
         var last = draft.rendered
         var lastImage = draft.preview?.image
@@ -84,7 +104,6 @@ import Foundation
         let start = ContinuousClock.now
         for tick in 1...100 {
             draft.change { change(&$0, tick) }
-            refresh()
             try await Task.sleep(for: .milliseconds(12))
             if draft.rendered != last, let image = draft.preview?.image, image !== lastImage {
                 if updates == 0 { first = start.duration(to: .now) }
@@ -95,13 +114,12 @@ import Foundation
         }
         let released = ContinuousClock.now
         draft.editingChanged(false)
-        refresh()
         draft.requestExport()
-        await job?.value
+        try await waitUntil { draft.exporting }
         let settled = released.duration(to: .now)
         print("PREVIEW_METRIC \(label) updates=\(updates)/100 first=\(first) drag=\(start.duration(to: released)) settle=\(settled)")
         // Allow for varying simulator load. A stalled preview only renders after release.
-        XCTAssertGreaterThanOrEqual(updates, 3)
+        XCTAssertGreaterThanOrEqual(updates, 15)
         XCTAssertTrue(draft.ready)
         XCTAssertTrue(draft.exporting)
         XCTAssertEqual(draft.rendered, draft.frame)

@@ -192,6 +192,26 @@ private func sample(_ image: CGImage, _ x: Int, _ y: Int) throws -> [Int] {
     try compare(red, width: 420)
 }
 
+@Test func liveBlurKeepsThePhotoCenteredAcrossChangingCanvasShapes() throws {
+    let cache = PreviewBackdropCache()
+    let image = try splitPhoto()
+    var frame = Frame()
+    frame.usePhotoBackground(true)
+    frame.linked = false
+    frame[.left].transparent = true
+    for value in [100, 5000, 1200] {
+        frame.setThickness(value, on: .right)
+        let layout = frame.layout(400, 300)
+        let live = try Studio.render(image, layout: layout, frame: frame, width: 400,
+                                     previewCache: cache, interactive: true)
+        let middle = try sample(live, 200, 5)
+        #expect(middle[0] > 70 && middle[2] > 70 && middle[3] == 255)
+        #expect(try sample(live, 15, 5)[0] > 240)
+        #expect(try sample(live, 385, 5)[2] > 240)
+        #expect(try sample(live, 3, live.height/2)[3] == 0)
+    }
+}
+
 @Test func collectionArtIsClippedAndPaletteUsesCurrentPhoto() throws {
     var frame = Frame()
     frame.linked = true
