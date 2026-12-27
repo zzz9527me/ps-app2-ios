@@ -251,6 +251,12 @@ struct BatchView: View {
                 finished += 1
             }
             busy = false
+            #if DEBUG && targetEnvironment(simulator)
+            if ProcessInfo.processInfo.arguments.contains("show-batch-result"), !plan.confirmed, plan.count(.ready) > 0 {
+                commit()
+                return
+            }
+            #endif
             persist()
         }
     }

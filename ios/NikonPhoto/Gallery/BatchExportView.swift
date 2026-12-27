@@ -58,7 +58,11 @@ struct BatchExportView: View {
         .interactiveDismissDisabled(busy)
         #if DEBUG && targetEnvironment(simulator)
         .onAppear {
-            if ProcessInfo.processInfo.arguments.contains("show-exports"), job.selected.isEmpty { job.toggleAll() }
+            let args = ProcessInfo.processInfo.arguments
+            if args.contains("show-exports"), job.selected.isEmpty, job.saved.isEmpty {
+                job.toggleAll()
+                if args.contains("show-exports-album") { start(.album) }
+            }
         }
         #endif
         .onDisappear { operation?.cancel() }

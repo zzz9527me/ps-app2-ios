@@ -56,11 +56,18 @@ python3 ios/Scripts/check_project.py "$RUNNER_TEMP/native.json" "$RUNNER_TEMP/co
 xcodebuild "${args[@]}" build
 xcrun simctl bootstatus "$id" -b
 xcrun simctl install "$id" "$derived/Build/Products/Debug-iphonesimulator/NikonPhoto.app"
-for screen in home import recipes studio aligned gallery templates library brands blur instant film export text icons batch projects exports recovery review camera cloud; do
-  xcrun simctl launch --terminate-running-process "$id" com.example.NikonPhoto -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN "show-$screen"
+for screen in home import recipes studio aligned gallery templates library brands blur instant film export text icons batch projects exports batch-result recovery review camera cloud; do
+  args_screen=("show-$screen")
+  if [[ "$screen" == batch-result ]]; then args_screen+=(show-batch); fi
+  xcrun simctl launch --terminate-running-process "$id" com.example.NikonPhoto -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN "${args_screen[@]}"
   sleep 5
   xcrun simctl io "$id" screenshot "$out/$screen.png"
 done
+# Exercise the real add-only PhotoKit path with the demo projects on the disposable simulator.
+xcrun simctl privacy "$id" grant photos-add com.example.NikonPhoto
+xcrun simctl launch --terminate-running-process "$id" com.example.NikonPhoto -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN show-exports show-exports-album
+sleep 8
+xcrun simctl io "$id" screenshot "$out/exports-album.png"
 xcrun simctl launch --terminate-running-process "$id" com.example.NikonPhoto -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN show-collection
 proofs="$(xcrun simctl get_app_container "$id" com.example.NikonPhoto data)/tmp/FrameProofs"
 for attempt in {1..60}; do
