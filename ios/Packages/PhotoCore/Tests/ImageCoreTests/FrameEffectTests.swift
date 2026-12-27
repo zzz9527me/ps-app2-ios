@@ -199,6 +199,8 @@ private func sample(_ image: CGImage, _ x: Int, _ y: Int) throws -> [Int] {
     frame.usePhotoBackground(true)
     frame.linked = false
     frame[.left].transparent = true
+    // Narrow the existing crop, cross the source aspect ratio, then return.
+    _ = try Studio.render(image, layout: frame.layout(400, 300), frame: frame, width: 640, previewCache: cache)
     for value in [100, 5000, 1200] {
         frame.setThickness(value, on: .right)
         let layout = frame.layout(400, 300)

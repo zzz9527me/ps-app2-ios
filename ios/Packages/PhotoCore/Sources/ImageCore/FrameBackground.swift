@@ -19,8 +19,15 @@ public final class PreviewBackdropCache {
                                           entry.output.height >= output.height) {
                 return (entry.image, canvas)
             }
-            if interactive && entry.canvas == nil {
-                return (entry.image, fillRect(source, canvas))
+            if interactive {
+                guard let previous = entry.canvas else { return (entry.image, fillRect(source, canvas)) }
+                // A tighter crop along the same axis already fits inside the full preview.
+                let original = CGFloat(source.width) / CGFloat(source.height)
+                let cached = previous.width / previous.height
+                let next = canvas.width / canvas.height
+                if (next <= cached && cached <= original) || (next >= cached && cached >= original) {
+                    return (entry.image, fillRect(entry.image, canvas))
+                }
             }
         }
 
