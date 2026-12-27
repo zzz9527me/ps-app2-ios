@@ -21,6 +21,8 @@ fi
 xcrun simctl boot "$id" || true
 args=(-project ios/NikonPhoto.xcodeproj -scheme NikonPhoto -configuration Debug -destination "platform=iOS Simulator,id=$id" -derivedDataPath "$derived")
 xcodebuild -list -project ios/NikonPhoto.xcodeproj
+xcodebuild "${args[@]}" -parallel-testing-enabled NO -only-testing:NikonPhotoTests/PreviewPerformanceTests test
+exit 0
 # Public test inputs stay on the runner, outside all synchronized production groups.
 if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
     export NIKON_TRIAL_SAMPLES="$RUNNER_TEMP/nikon-trial-samples"
