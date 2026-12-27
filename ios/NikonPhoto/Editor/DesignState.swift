@@ -102,6 +102,7 @@ actor Painter {
     var canRequestExport: Bool { pending == nil && rendered != nil && preview?.conflicts.isEmpty == true }
     var ready: Bool { !editing && !provisional && rendered == frame && preview?.conflicts.isEmpty == true }
     func requestExport() {
+        NSLog("PREVIEW_TRACE export editing=\(editing) temporary=\(provisional) match=\(rendered == frame) ready=\(ready) valid=\(canRequestExport)")
         guard canRequestExport else { return }
         if ready { exporting = true }
         else { exportAfterDraw = true }
@@ -137,6 +138,7 @@ actor Painter {
     }
     func editingChanged(_ value: Bool) {
         guard value != editing else { return }
+        NSLog("PREVIEW_TRACE editing=\(value) gesture=\(gesture)")
         editing = value
         if value {
             gesture += 1
@@ -296,6 +298,8 @@ actor Painter {
         selected = nil
     }
     func updatePreview() async {
+        NSLog("PREVIEW_TRACE update editing=\(editing) temporary=\(provisional) match=\(rendered == frame) cancelled=\(Task.isCancelled)")
+        defer { NSLog("PREVIEW_TRACE finished editing=\(editing) temporary=\(provisional) match=\(rendered == frame) cancelled=\(Task.isCancelled)") }
         guard !Task.isCancelled else { return }
         guard editing else {
             if !provisional, rendered == frame, !exportAfterDraw { return }
@@ -330,6 +334,7 @@ actor Painter {
             preview = output
             rendered = current
             provisional = interactive
+            NSLog("PREVIEW_TRACE publish editing=\(editing) temporary=\(provisional) match=\(rendered == frame) ready=\(ready)")
             if !interactive && exportAfterDraw {
                 exportAfterDraw = false
                 exporting = canRequestExport
