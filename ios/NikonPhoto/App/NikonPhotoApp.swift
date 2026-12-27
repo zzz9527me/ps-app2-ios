@@ -28,6 +28,20 @@ import ImageCore
             let args = ProcessInfo.processInfo.arguments
             if args.contains("show-camera") || args.contains("show-import") || args.contains("show-review") { tab = 1 }
             if args.contains("show-cloud") || args.contains("show-recipes") { tab = 2 }
+            if args.contains("show-batch") || args.contains("show-exports") || args.contains("show-projects"),
+               let url = Bundle.main.url(forResource: "Alpenglow", withExtension: "jpg") {
+                let (shot, _) = try await service.ingest(url, name: "暮色山湖.jpg")
+                if !args.contains("show-batch") && !data.designs.contains(where: { $0.source != nil }) {
+                    let painter = Painter(shot)
+                    for preset in FramePresets.choices(for: shot).filter({ ["拍摄手记", "暮色柔焦", "晴日拍立得"].contains($0.name) }) {
+                        var project = preset
+                        project.source = shot.id
+                        let thumb = try await painter.draw(project.frame, maxPixels: 480)
+                        try await service.save(project, image: thumb.image)
+                    }
+                }
+                data = try await service.catalog()
+            }
             let examples = ["show-blur": "暮色柔焦", "show-milk": "奶油柔光", "show-instant": "晴日拍立得",
                             "show-film": "电影胶片", "show-mail": "旅行信笺", "show-rose": "樱粉留影",
                             "show-gold": "黑金典藏", "show-finder": "雾蓝取景", "show-forest": "森林日记",

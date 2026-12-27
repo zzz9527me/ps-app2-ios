@@ -17,10 +17,16 @@ private struct PickedFile: Transferable {
 
 enum Album {
     static func add(_ url: URL) async throws {
+        try await requestAccess()
+        try await addAuthorized(url)
+    }
+    static func requestAccess() async throws {
         let access = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
         guard access == .authorized || access == .limited else {
             throw StudioError("请在“设置”中允许添加照片，然后重试。")
         }
+    }
+    static func addAuthorized(_ url: URL) async throws {
         try await PHPhotoLibrary.shared().performChanges {
             let request = PHAssetCreationRequest.forAsset()
             let options = PHAssetResourceCreationOptions()

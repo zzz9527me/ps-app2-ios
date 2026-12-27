@@ -18,6 +18,7 @@ struct BatchView: View {
     @State private var error: String?
     @State private var finished = 0
     @State private var abandon = false
+    @State private var exporting = false
     let photos: [Shot]
     init(plan: BatchPlan, photos: [Shot]) {
         _plan = State(initialValue: plan)
@@ -55,6 +56,9 @@ struct BatchView: View {
             Button("结束批次", role: .destructive) { finish() }
             Button("取消", role: .cancel) {}
         } message: { Text("保留已创建的项目，清除本次处理记录。") }
+        .sheet(isPresented: $exporting) {
+            BatchExportView(catalog: library.data, batch: plan)
+        }
         .fullScreenCover(item: $editing) { row in
             Editor(session: Session(shot: row.shot, initial: row.frame)) { corrected in
                 guard let i = plan.rows.firstIndex(where: { $0.id == row.id }) else { return }
@@ -148,7 +152,7 @@ struct BatchView: View {
                 metric(.skipped)
                 metric(.failed)
             }
-            Text(plan.confirmed ? "已创建的项目可在照片库打开。调整或重试后，再确认创建剩余项目。" :
+            Text(plan.confirmed ? "可先导出已创建的项目。结束批次后，仍可在照片库的「相框项目」中批量导出。" :
                 "按照片比例自动适配。点按预览可单独调整，确认后每张照片生成一个新项目。")
                 .font(.footnote).foregroundStyle(.secondary).lineSpacing(3)
             LazyVStack(spacing: 14) {
@@ -203,12 +207,21 @@ struct BatchView: View {
                 ProgressView("正在处理  \(finished) / \(plan.rows.count)", value: Double(finished), total: Double(max(1,plan.rows.count)))
             } else if choosing {
                 Button("预览所选照片  ·  \(selected.count)") { begin() }.buttonStyle(Primary()).disabled(selected.isEmpty)
-            } else if plan.confirmed && plan.outstanding == 0 {
-                Button("完成") { finish() }.buttonStyle(Primary())
             } else {
-                Button("确认创建 \(plan.count(.ready)) 个项目") { commit() }
-                    .buttonStyle(Primary()).disabled(plan.count(.ready) == 0)
-                    .accessibilityIdentifier("batch.create")
+                let created = plan.count(.created)
+                if created > 0 {
+                    Button { exporting = true } label: {
+                        Label("批量导出  ·  \(created) 张", systemImage: "square.and.arrow.down")
+                    }.buttonStyle(Primary()).accessibilityIdentifier("batch.export")
+                }
+                if plan.confirmed && plan.outstanding == 0 {
+                    Button("完成") { finish() }.frame(minHeight: 38)
+                } else if created == 0 || plan.count(.ready) > 0 {
+                    let create = Button("确认创建 \(plan.count(.ready)) 个项目") { commit() }
+                        .disabled(plan.count(.ready) == 0).accessibilityIdentifier("batch.create")
+                    if created == 0 { create.buttonStyle(Primary()) }
+                    else { create.frame(minHeight: 38) }
+                }
             }
         }.padding(16).background(.ultraThinMaterial)
     }
@@ -264,7 +277,10 @@ struct BatchView: View {
                     let row = plan.rows[index]
                     defer { finished += 1 }
                     guard row.state == .ready, let image = previews[row.id] else { continue }
-                    do { plan = try await vault.create(plan, index: index, image: image) }
+                    do {
+                        plan = try await vault.create(plan, index: index, image: image)
+                        if plan.rows[index].state == .created { previews[row.id] = nil }
+                    }
                     catch {
                         plan.rows[index].state = .failed
                         plan.rows[index].detail = error.localizedDescription

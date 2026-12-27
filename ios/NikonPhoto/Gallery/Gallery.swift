@@ -13,6 +13,7 @@ struct Gallery: View {
     @State private var busy = false
 
     @State private var batch: BatchPlan?
+    @State private var exporting = false
     @State private var search = ""
     @State private var format = ""
     @State private var searching = false
@@ -53,6 +54,15 @@ struct Gallery: View {
                         Text("照片  \(photos.count)").tag(0)
                         Text("相框项目  \(projects.count)").tag(1)
                     }.pickerStyle(.segmented)
+                    if pageIndex == 1 && !projects.isEmpty {
+                        HStack {
+                            Text("已保存的项目").foregroundStyle(.secondary)
+                            Spacer()
+                            Button { exporting = true } label: {
+                                Label("批量导出", systemImage: "square.and.arrow.down")
+                            }.accessibilityIdentifier("projects.export")
+                        }.font(.subheadline.weight(.semibold))
+                    }
                     progressCards
                     if pageIndex == 0 {
                         if searching {
@@ -78,10 +88,17 @@ struct Gallery: View {
             }.page()
         }
         .background(Color.night.ignoresSafeArea())
+        .sheet(isPresented: $exporting) { BatchExportView(catalog: library.data) }
         .sheet(item: $batch) { item in BatchView(plan: item, photos: photos) }
         #if DEBUG && targetEnvironment(simulator)
-        .onAppear {
-            if ProcessInfo.processInfo.arguments.contains("show-batch") && !photos.isEmpty { batch = BatchPlan() }
+        .onChange(of: photos.isEmpty, initial: true) { _, empty in
+            if ProcessInfo.processInfo.arguments.contains("show-batch") && !empty { batch = BatchPlan() }
+        }
+        .onChange(of: projects.isEmpty, initial: true) { _, empty in
+            guard !empty else { return }
+            let args = ProcessInfo.processInfo.arguments
+            if args.contains("show-projects") || args.contains("show-exports") { pageIndex = 1 }
+            if args.contains("show-exports") { exporting = true }
         }
         #endif
         .message($error)

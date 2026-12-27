@@ -1,5 +1,6 @@
 import SwiftUI
 import ImageCore
+import PhotoDomain
 
 struct OutputOptions: Sendable, Equatable {
     var jpeg = true
@@ -9,6 +10,11 @@ struct OutputOptions: Sendable, Equatable {
     var keepAlpha = true
     var color = "FFFFFF"
     var background: String? { jpeg || !keepAlpha ? color : nil }
+    func fits(_ layout: PhotoDomain.Layout) -> Bool {
+        guard width > 0, width <= Int(layout.canvas.width), width <= 65535 else { return false }
+        let height = layout.height(for: width)
+        return height <= 65535 && width * height <= 65_000_000
+    }
 }
 struct ExportView: View {
     let draft: Draft
@@ -34,8 +40,7 @@ struct ExportView: View {
     private var height: Int { draft.layout.height(for: options.width) }
     private var maxWidth: Int { Int(draft.layout.canvas.width) }
     private var valid: Bool {
-        options.width > 0 && options.width <= maxWidth && options.width <= 65535 &&
-        height <= 65535 && options.width * height <= 65_000_000
+        options.fits(draft.layout)
     }
     private var summary: String {
         let format = options.jpeg ? "JPEG  \(options.quality)%" : "PNG  无损"
@@ -91,22 +96,7 @@ struct ExportView: View {
     }
     private var controls: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Picker("格式", selection: $options.jpeg) {
-                Text("JPEG").tag(true); Text("PNG · 无损").tag(false)
-            }.pickerStyle(.segmented)
-            if options.jpeg {
-                Adjustment(title: "质量", value: Binding(get: { Double(options.quality) }, set: { options.quality = Int($0.rounded()) }),
-                    range: 1...100, step: 1, onEdit: { _ in })
-            } else { Toggle("保留透明背景", isOn: $options.keepAlpha) }
-            if options.background != nil {
-                HStack {
-                    Text("透明区域底色")
-                    Spacer()
-                    Text("#"+options.color).font(.caption.monospaced()).foregroundStyle(.secondary)
-                    ColorPicker("合成底色", selection: Binding(get: { Color(hex: options.color) },
-                        set: { options.color = $0.rgb }), supportsOpacity: false).labelsHidden()
-                }
-            }
+            ExportFormatControls(options: $options)
             Divider()
             HStack {
                 Text("宽度")
@@ -126,10 +116,7 @@ struct ExportView: View {
             }
             Text("整幅宽度上限 \(maxWidth) px，成片最多 6500 万像素。导出为 SDR。")
                 .font(.caption).foregroundStyle(.secondary)
-            Toggle("保留拍摄信息", isOn: $options.exif)
-            Text(options.exif ? "按原片及格式可用情况保留机型、镜头、焦距、光圈、快门、ISO 和拍摄日期。始终省略位置和设备序列号。" :
-                    "不复制原片拍摄信息及位置信息。")
-                .font(.footnote).foregroundStyle(.secondary)
+            ExportMetadataControls(options: $options)
         }
     }
     private func result(_ url: URL) -> some View {
@@ -181,4 +168,40 @@ private struct SystemShare: UIViewControllerRepresentable {
         return view
     }
     func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
+}
+
+struct ExportFormatControls: View {
+    @Binding var options: OutputOptions
+    var body: some View {
+        VStack(spacing: 14) {
+            Picker("格式", selection: $options.jpeg) {
+                Text("JPEG").tag(true); Text("PNG · 无损").tag(false)
+            }.pickerStyle(.segmented)
+            if options.jpeg {
+                Adjustment(title: "质量", value: Binding(get: { Double(options.quality) }, set: { options.quality = Int($0.rounded()) }),
+                    range: 1...100, step: 1, onEdit: { _ in })
+            } else { Toggle("保留透明背景", isOn: $options.keepAlpha) }
+            if options.background != nil {
+                HStack {
+                    Text("透明区域底色")
+                    Spacer()
+                    Text("#"+options.color).font(.caption.monospaced()).foregroundStyle(.secondary)
+                    ColorPicker("合成底色", selection: Binding(get: { Color(hex: options.color) },
+                        set: { options.color = $0.rgb }), supportsOpacity: false).labelsHidden()
+                }
+            }
+        }
+    }
+}
+
+struct ExportMetadataControls: View {
+    @Binding var options: OutputOptions
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Toggle("保留拍摄信息", isOn: $options.exif)
+            Text(options.exif ? "按原片及格式可用情况保留机型、镜头、焦距、光圈、快门、ISO 和拍摄日期。始终省略位置和设备序列号。" :
+                    "不复制原片拍摄信息及位置信息。")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+    }
 }

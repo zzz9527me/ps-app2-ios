@@ -104,6 +104,51 @@ final class LaunchTests: XCTestCase {
     }
 
     @MainActor
+    func testBatchExportFromSavedProjects() {
+        let app = isolatedApp()
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "show-projects"]
+        app.launch()
+        let open = app.buttons["projects.export"]
+        XCTAssertTrue(open.waitForExistence(timeout: 15))
+        open.tap()
+        let start = app.buttons["exports.start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 8))
+        XCTAssertFalse(start.isEnabled)
+        let all = app.buttons["exports.all"]
+        all.tap()
+        XCTAssertTrue(start.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        XCTAssertTrue(start.label.contains("3"))
+        app.segmentedControls.buttons["PNG · 无损"].tap()
+        app.segmentedControls.buttons["50%"].tap()
+        app.segmentedControls.buttons["文件夹"].tap()
+        XCTAssertTrue(start.label.contains("文件夹"))
+        let first = app.buttons["exports.item"].firstMatch
+        if !first.isHittable { app.swipeUp() }
+        first.tap()
+        XCTAssertTrue(start.label.contains("2"))
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+    }
+
+    @MainActor
+    func testBatchExportPreselectsJustCreatedProjects() {
+        let app = isolatedApp()
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "show-batch"]
+        app.launch()
+        let create = app.buttons["batch.create"]
+        XCTAssertTrue(create.waitForExistence(timeout: 15))
+        XCTAssertTrue(create.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        create.tap()
+        let open = app.buttons["batch.export"]
+        XCTAssertTrue(open.waitForExistence(timeout: 12))
+        open.tap()
+        let start = app.buttons["exports.start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 8))
+        XCTAssertTrue(start.isEnabled)
+        XCTAssertTrue(start.label.contains("1"))
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+    }
+
+    @MainActor
     func testExportAfterThicknessDragUsesUpdatedCanvas() throws {
         let app = isolatedApp()
         app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "show-studio"]

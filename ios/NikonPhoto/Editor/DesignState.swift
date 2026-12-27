@@ -32,8 +32,7 @@ actor Painter {
     func export(_ frame: Frame, options: OutputOptions) throws -> URL {
         let layout = frame.layout(shot.info.width, shot.info.height)
         guard Studio.issues(frame, layout: layout).isEmpty else { throw StudioError("请先处理图层冲突。") }
-        guard options.width <= Int(layout.canvas.width), options.width > 0,
-              options.width * layout.height(for: options.width) <= 65_000_000 else {
+        guard options.fits(layout) else {
             throw StudioError("画布过大，请降低尺寸后重试。")
         }
         let scale = Double(options.width)/layout.canvas.width
