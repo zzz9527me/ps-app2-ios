@@ -111,7 +111,8 @@ extension Studio {
     }
 
     public static func render(_ image: CGImage, layout: Layout, frame: Frame, width: Int,
-                              background: String? = nil) throws -> CGImage {
+                              background: String? = nil, previewCache: PreviewBackdropCache? = nil,
+                              interactive: Bool = false) throws -> CGImage {
         let height = layout.height(for: width)
         let space = CGColorSpace(name: CGColorSpace.sRGB)!
         guard width > 0, width <= 65535, height <= 65535, width * height <= 65_000_000,
@@ -129,8 +130,10 @@ extension Studio {
         }
         ctx.setShouldAntialias(false)
         try FrameBackground.draw(image, frame: frame, layout: layout, in: ctx,
-                                 output: CGSize(width: width, height: height))
-        ctx.interpolationQuality = .high
+                                 output: CGSize(width: width, height: height), previewCache: previewCache,
+                                 interactive: interactive)
+        try Task.checkCancellation()
+        ctx.interpolationQuality = interactive ? .medium : .high
         ctx.saveGState()
         if layout.photoRadius > 0 {
             ctx.setShouldAntialias(true)

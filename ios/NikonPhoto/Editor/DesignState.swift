@@ -11,17 +11,24 @@ actor Painter {
     let shot: Shot
     private var sample: CGImage?
     private var exposure: Double?
+    private var backdrop = PreviewBackdropCache()
     init(_ shot: Shot) { self.shot = shot }
-    func draw(_ frame: Frame, background: String? = nil, maxPixels: Int = 1600) throws -> Preview {
+    func draw(_ frame: Frame, background: String? = nil, maxPixels: Int = 1600,
+              interactive: Bool = false) throws -> Preview {
         try Task.checkCancellation()
         let layout = frame.layout(shot.info.width, shot.info.height)
         if sample == nil || exposure != frame.rawExposure {
             sample = try Studio.decode(shot.original, limit: 2000, rawExposure: frame.rawExposure ?? 0)
             exposure = frame.rawExposure
+            backdrop = PreviewBackdropCache()
         }
         guard let sample else { throw StudioError("无法加载照片。") }
-        let w = max(1, Int(min(1, CGFloat(maxPixels)/max(layout.canvas.width, layout.canvas.height)) * layout.canvas.width))
-        let image = try Studio.render(sample, layout: layout, frame: frame, width: w, background: background)
+        try Task.checkCancellation()
+        let limit = interactive ? min(maxPixels, 800) : maxPixels
+        let w = max(1, Int(min(1, CGFloat(limit)/max(layout.canvas.width, layout.canvas.height)) * layout.canvas.width))
+        let image = try Studio.render(sample, layout: layout, frame: frame, width: w, background: background,
+                                      previewCache: backdrop, interactive: interactive)
+        try Task.checkCancellation()
         let boxes = Dictionary(uniqueKeysWithValues: frame.layers.filter { !$0.isMissingPhotoInfo }
             .map { ($0.id, Studio.bounds($0, layout: layout)) })
         return Preview(image: image, rectangles: boxes, conflicts: Studio.issues(frame, layout: layout))
@@ -61,7 +68,10 @@ actor Painter {
     var writing: Task<Void, Never>?
     var history: Timeline<Frame>
     var frame: Frame {
-        didSet { exportAfterDraw = false }
+        didSet {
+            exportAfterDraw = false
+            previewChanges?.yield(())
+        }
     }
     var baseline: Frame
     var selected: UUID?
@@ -73,7 +83,16 @@ actor Painter {
     var preview: Preview?
     var rendered: Frame?
     var error: String?
-    var editing = false
+    // One SwiftUI task per gesture. A new gesture can start before SwiftUI observes release.
+    enum PreviewRequest: Equatable {
+        case interactive(Int)
+        case full(Frame)
+    }
+    private var gesture = 0
+    private(set) var editing = false
+    private var provisional = false
+    @ObservationIgnored private var previewChanges: AsyncStream<Void>.Continuation?
+    var previewRequest: PreviewRequest { editing ? .interactive(gesture) : .full(frame) }
     var dirty: Bool { frame != baseline || (project == nil && baseline != Frame()) }
     var layout: PhotoDomain.Layout { frame.layout(shot.info.width, shot.info.height) }
     var mark: Mark? { frame.layers.first { $0.id == selected } }
@@ -81,7 +100,7 @@ actor Painter {
     private var exportAfterDraw = false
     var exporting = false
     var canRequestExport: Bool { pending == nil && rendered != nil && preview?.conflicts.isEmpty == true }
-    var ready: Bool { rendered == frame && preview?.conflicts.isEmpty == true }
+    var ready: Bool { !editing && !provisional && rendered == frame && preview?.conflicts.isEmpty == true }
     func requestExport() {
         guard canRequestExport else { return }
         if ready { exporting = true }
@@ -117,8 +136,15 @@ actor Painter {
         if !editing { history.commit(next) }
     }
     func editingChanged(_ value: Bool) {
+        guard value != editing else { return }
         editing = value
-        if !value { history.commit(frame) }
+        if value {
+            gesture += 1
+        } else {
+            previewChanges?.finish()
+            previewChanges = nil
+            history.commit(frame)
+        }
     }
     func undo(_ redo: Bool = false) {
         editingChanged(false)
@@ -269,20 +295,47 @@ actor Painter {
         pending = nil
         selected = nil
     }
+    func updatePreview() async {
+        guard !Task.isCancelled else { return }
+        guard editing else {
+            if !provisional, rendered == frame, !exportAfterDraw { return }
+            await draw()
+            return
+        }
+
+        // Keep only one wake-up while the painter is busy. A still finger does no work.
+        let request = previewRequest
+        let (changes, signal) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+        previewChanges = signal
+        defer { signal.finish() }
+        signal.yield(())
+        for await _ in changes {
+            guard !Task.isCancelled, previewRequest == request else { return }
+            guard rendered != frame else { continue }
+            let next = ContinuousClock.now.advanced(by: .milliseconds(16))
+            await draw()
+            try? await Task.sleep(until: next, clock: .continuous)
+        }
+    }
+
     func draw() async {
         let current = frame
+        let request = previewRequest
+        let interactive = editing
         do {
-            try await Task.sleep(for: .milliseconds(20))
-            let output = try await painter.draw(current)
-            guard !Task.isCancelled, frame == current else { return }
+            let output = try await painter.draw(current, interactive: interactive)
+            // A completed intermediate image is useful within this drag only. Full renders
+            // must match the current frame exactly, including after undo or release.
+            guard !Task.isCancelled, previewRequest == request else { return }
             preview = output
             rendered = current
-            if exportAfterDraw {
+            provisional = interactive
+            if !interactive && exportAfterDraw {
                 exportAfterDraw = false
                 exporting = canRequestExport
             }
         } catch {
-            guard !Task.isCancelled, frame == current else { return }
+            guard !Task.isCancelled, previewRequest == request, !interactive else { return }
             rendered = nil
             exportAfterDraw = false
             self.error = error.localizedDescription

@@ -164,6 +164,34 @@ private func sample(_ image: CGImage, _ x: Int, _ y: Int) throws -> [Int] {
     }
 }
 
+@Test func cachedBlurTracksStrengthCanvasResolutionAndImage() throws {
+    let cache = PreviewBackdropCache()
+    var frame = Frame()
+    frame.usePhotoBackground(true)
+    frame.photoCornerPercent = 16
+    let photo = try splitPhoto()
+    func compare(_ source: CGImage, width: Int) throws {
+        let layout = frame.layout(400, 300)
+        let cached = try Studio.render(source, layout: layout, frame: frame, width: width, previewCache: cache)
+        let expected = try Studio.render(source, layout: layout, frame: frame, width: width)
+        let actualPixels = try #require(cached.dataProvider?.data)
+        let expectedPixels = try #require(expected.dataProvider?.data)
+        #expect(CFEqual(actualPixels, expectedPixels))
+    }
+    try compare(photo, width: 420)
+    frame.backdrop?.light = -40
+    frame.photoCornerPercent = 25
+    try compare(photo, width: 420)
+    frame.backdrop?.strength = 2
+    try compare(photo, width: 420)
+    frame.setThickness(3000, on: .bottom)
+    let layout = frame.layout(400, 300)
+    _ = try Studio.render(photo, layout: layout, frame: frame, width: 210, previewCache: cache, interactive: true)
+    try compare(photo, width: 420)
+    let red = try #require(photo.cropping(to: CGRect(x: 0, y: 0, width: 200, height: 300)))
+    try compare(red, width: 420)
+}
+
 @Test func collectionArtIsClippedAndPaletteUsesCurrentPhoto() throws {
     var frame = Frame()
     frame.linked = true

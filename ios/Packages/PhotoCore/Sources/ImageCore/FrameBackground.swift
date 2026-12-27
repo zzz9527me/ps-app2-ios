@@ -3,6 +3,26 @@ import CoreImage
 import PhotoDomain
 import Foundation
 
+/// One soft layer owned by the preview's rendering actor. Tint, borders and the
+/// rounded mask are composited separately and do not invalidate this image.
+public final class PreviewBackdropCache {
+    private var entry: (source: CGImage, canvas: CGSize, output: CGSize, strength: Double, image: CGImage)?
+
+    public init() {}
+
+    func blurred(_ source: CGImage, settings: PhotoBackdrop, canvas: CGSize, output: CGSize,
+                 interactive: Bool) throws -> CGImage {
+        if let entry, entry.source === source, entry.canvas == canvas, entry.strength == settings.strength,
+           entry.output == output || (interactive && entry.output.width >= output.width &&
+                                      entry.output.height >= output.height) {
+            return entry.image
+        }
+        let image = try FrameBackground.blurred(source, settings, output: output)
+        entry = (source, canvas, output, settings.strength, image)
+        return image
+    }
+}
+
 enum FrameBackground {
     // A CIContext can render on multiple threads. Each render builds its own immutable filter graph.
     private static let context = CIContext(options: [
@@ -11,7 +31,8 @@ enum FrameBackground {
     ])
 
     static func draw(_ image: CGImage, frame: Frame, layout: Layout,
-                     in ctx: CGContext, output: CGSize) throws {
+                     in ctx: CGContext, output: CGSize, previewCache: PreviewBackdropCache?,
+                     interactive: Bool) throws {
         let edges = EdgeSide.allCases.filter { !frame[$0].transparent && !layout.band($0).isEmpty }
         guard !edges.isEmpty else { return }
         ctx.saveGState()
@@ -35,7 +56,9 @@ enum FrameBackground {
         ctx.clip()
         if let settings = frame.backdrop {
             try Task.checkCancellation()
-            let backdrop = try blurred(image, settings, output: output)
+            let backdrop = try previewCache?.blurred(image, settings: settings, canvas: layout.canvas.size,
+                                                     output: output, interactive: interactive)
+                ?? blurred(image, settings, output: output)
             try Task.checkCancellation()
             ctx.saveGState()
             ctx.interpolationQuality = .high
@@ -67,7 +90,7 @@ enum FrameBackground {
         }
     }
 
-    private static func blurred(_ source: CGImage, _ settings: PhotoBackdrop, output: CGSize) throws -> CGImage {
+    fileprivate static func blurred(_ source: CGImage, _ settings: PhotoBackdrop, output: CGSize) throws -> CGImage {
         // Cap only the soft layer. Use a relative radius at preview, thumbnail and export sizes.
         let factor = min(1, 1600 / max(output.width, output.height))
         let w = max(1, (output.width * factor).rounded())

@@ -6,12 +6,13 @@ struct Checkerboard: View {
     var body: some View {
         Canvas { ctx, size in
             let unit = 10.0
+            var squares = Path()
             for i in 0...Int(size.width/unit) {
                 for j in stride(from: i%2, through: Int(size.height/unit), by: 2) {
-                    ctx.fill(Path(CGRect(x: CGFloat(i)*unit, y: CGFloat(j)*unit, width: unit, height: unit)),
-                             with: .color(.white.opacity(0.11)))
+                    squares.addRect(CGRect(x: CGFloat(i)*unit, y: CGFloat(j)*unit, width: unit, height: unit))
                 }
             }
+            ctx.fill(squares, with: .color(.white.opacity(0.11)))
         }.background(Color.panel)
     }
 }
@@ -25,7 +26,9 @@ struct CanvasView: View {
     @State private var moving: Mark?
     var body: some View {
         GeometryReader { geo in
-            let layout = draft.layout
+            // Resize the canvas and its selection handles with the bitmap, never ahead of it.
+            let displayed = draft.rendered ?? draft.frame
+            let layout = displayed.layout(draft.shot.info.width, draft.shot.info.height)
             let fit = min(max(1,geo.size.width-30)/layout.canvas.width, max(1,geo.size.height-36)/layout.canvas.height)
             let scale = fit * min(5, max(1,zoom*magnification))
             let size = CGSize(width: layout.canvas.width*scale, height: layout.canvas.height*scale)
@@ -37,7 +40,7 @@ struct CanvasView: View {
                     ZStack(alignment: .topLeading) {
                         Checkerboard()
                         Image(decorative: output.image, scale: 1).resizable()
-                        ForEach(draft.frame.layers) { layer in
+                        ForEach(displayed.layers) { layer in
                             if let rect = output.rectangles[layer.id], layer.id == draft.selected || output.conflicts[layer.id] != nil {
                                 let warning = output.conflicts[layer.id] != nil
                                 Rectangle().fill(Color.red.opacity(warning ? 0.19 : 0))

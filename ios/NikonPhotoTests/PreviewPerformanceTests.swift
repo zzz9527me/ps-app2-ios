@@ -3,12 +3,6 @@ import PhotoDomain
 import Foundation
 @testable import NikonPhoto
 
-// Mirror the editor's existing task identity and entry point for the baseline run.
-private extension Draft {
-    var previewRequest: Frame? { frame }
-    func updatePreview() async { await draw() }
-}
-
 @MainActor final class PreviewPerformanceTests: XCTestCase {
     func testBorderUpdatesDuringContinuousInput() async throws {
         try await exercise("border", initial: .signature) { frame, tick in
@@ -28,6 +22,38 @@ private extension Draft {
         try await exercise("blur", initial: frame) { frame, tick in
             frame.photoCornerPercent = Double(tick) * 0.4
         }
+    }
+
+    func testBorderUpdatesOverBlurredBackground() async throws {
+        var frame = Frame.signature
+        frame.usePhotoBackground(true)
+        try await exercise("blur-border", initial: frame) { frame, tick in
+            frame.setThickness(1300 + tick * 10, on: .bottom)
+        }
+    }
+
+    func testReleaseRequiresFullPreviewEvenIfLastSliderValueWasDisplayed() async throws {
+        let store = try await Vault.open()
+        let url = try XCTUnwrap(Bundle.main.url(forResource: "Alpenglow", withExtension: "jpg"))
+        let (shot, _) = try await store.ingest(url, name: nil)
+        let draft = Draft(Session(shot: shot, initial: .signature))
+        await draft.updatePreview()
+        let original = try XCTUnwrap(draft.preview?.image)
+        draft.editingChanged(true)
+        draft.change { $0.photoCornerPercent = 12 }
+        await draft.draw()
+        let intermediate = try XCTUnwrap(draft.preview?.image)
+        XCTAssertLessThan(intermediate.width, original.width)
+        XCTAssertEqual(draft.rendered, draft.frame)
+        draft.editingChanged(false)
+        draft.requestExport()
+        XCTAssertFalse(draft.ready)
+        XCTAssertFalse(draft.exporting)
+        await draft.updatePreview()
+        XCTAssertTrue(draft.ready)
+        XCTAssertTrue(draft.exporting)
+        XCTAssertEqual(draft.preview?.image.width, original.width)
+        XCTAssertEqual(draft.preview?.image.height, original.height)
     }
 
     private func exercise(_ label: String, initial: Frame, change: (inout Frame, Int) -> Void) async throws {

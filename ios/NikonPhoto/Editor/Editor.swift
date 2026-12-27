@@ -48,14 +48,14 @@ struct Editor: View {
         }
         .background(Color.night.ignoresSafeArea())
         .disabled(saving)
-        .onChange(of: draft.frame) { _, _ in
-            if accept == nil && !saving { draft.schedule(library) }
+        .onChange(of: draft.previewRequest) { _, request in
+            if case .full = request, accept == nil, !saving { draft.schedule(library) }
         }
         .onChange(of: phase) { _, value in
             if value != .active, accept == nil, !saving { draft.schedule(library, now: true) }
         }
-        .task(id: draft.frame) {
-            await draft.draw()
+        .task(id: draft.previewRequest) {
+            await draft.updatePreview()
             #if DEBUG && targetEnvironment(simulator)
             if draft.ready && !previewed {
                 previewed = true
