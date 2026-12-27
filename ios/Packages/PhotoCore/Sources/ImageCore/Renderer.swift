@@ -10,6 +10,15 @@ func color(_ hex: String, alpha: Double = 1) -> CGColor {
                    blue: CGFloat(n & 255)/255, alpha: alpha)
 }
 
+extension Layout {
+    /// Keep the lifted paper and the inner keylines concentric with the photograph.
+    func roundedPhoto(outset: CGFloat = 0) -> CGPath {
+        let radius = photoRadius + outset
+        return CGPath(roundedRect: photo.insetBy(dx: -outset, dy: -outset),
+                      cornerWidth: radius, cornerHeight: radius, transform: nil)
+    }
+}
+
 /// Layout uses full-size, top-left pixel coordinates. Preview and export only change the CTM.
 private struct Typeset {
     var lines = [(CTLine, CGFloat, CGFloat)]()
@@ -123,10 +132,24 @@ extension Studio {
                                  output: CGSize(width: width, height: height))
         ctx.interpolationQuality = .high
         ctx.saveGState()
+        if layout.photoRadius > 0 {
+            ctx.setShouldAntialias(true)
+            ctx.addPath(layout.roundedPhoto())
+            ctx.clip()
+            // Replace the corner underlay, including where the source PNG itself is transparent.
+            ctx.setBlendMode(.copy)
+        }
         ctx.translateBy(x: layout.photo.minX, y: layout.photo.maxY)
         ctx.scaleBy(x: 1, y: -1)
         ctx.draw(image, in: CGRect(origin: .zero, size: layout.photo.size))
         ctx.restoreGState()
+        if layout.photoRadius > 0, let background {
+            ctx.saveGState()
+            ctx.setBlendMode(.destinationOver)
+            ctx.setFillColor(color(background))
+            ctx.fill(layout.photo)
+            ctx.restoreGState()
+        }
         ctx.setShouldAntialias(true)
         for m in frame.layers where !m.isMissingPhotoInfo {
             try Task.checkCancellation()

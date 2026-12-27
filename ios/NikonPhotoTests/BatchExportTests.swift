@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 import XCTest
 import PhotoDomain
 import ImageCore
@@ -15,6 +16,58 @@ import ImageCore
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
         return folder
+    }
+
+    func testPhotoCornersSurviveRecoveryTemplateBatchAndExport() async throws {
+        let vault = try await Vault.open()
+        let src = try XCTUnwrap(Bundle.main.url(forResource: "Alpenglow", withExtension: "jpg"))
+        let (shot, _) = try await vault.ingest(src, name: "corners.jpg")
+        let original = try Data(contentsOf: shot.original)
+        let draft = Draft(Session(shot: shot))
+        draft.change { $0.photoCornerPercent = 12 }
+        draft.editingChanged(true)
+        draft.change { $0.photoCornerPercent = 19 }
+        draft.change { $0.photoCornerPercent = 24.5 }
+        draft.editingChanged(false)
+        draft.undo()
+        XCTAssertEqual(draft.frame.photoCornerPercent, 12)
+        draft.undo(true)
+        XCTAssertEqual(draft.frame.photoCornerPercent, 24.5)
+        let recovery = Recovery(id: draft.key, source: shot.id, name: "圆角", frame: draft.frame, revision: 1)
+        try await vault.autosave(recovery)
+        let template = Design(name: "圆角", source: nil, frame: draft.frame, ratio: 1.5)
+        try await vault.save(template, image: nil)
+        let saved = try await vault.catalog()
+        XCTAssertEqual(saved.recoveries.first?.frame, draft.frame)
+        let stored = try XCTUnwrap(saved.designs.first { $0.id == template.id })
+        let (row, image) = try await BatchTarget(shot: shot, frame: stored.frame).preview()
+        XCTAssertEqual(row.frame.photoCornerPercent, 24.5)
+        let batch = try await vault.create(BatchPlan(rows: [row], confirmed: true), index: 0, image: image)
+        let reopened = try await vault.catalog()
+        let job = BatchExport(catalog: reopened, batch: batch)
+        XCTAssertEqual(job.pending.first?.project.frame, draft.frame)
+        let folder = try outputFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        job.percent = 25
+        job.options.jpeg = false
+        await job.run(to: .folder(folder))
+        let file = folder.appendingPathComponent(try XCTUnwrap(job.saved[row.id]))
+        let single = try await draft.painter.export(draft.frame, options: OutputOptions(jpeg: false, width: 600))
+        defer { try? FileManager.default.removeItem(at: single) }
+        for url in [file, single] {
+            let info = try Studio.info(url)
+            XCTAssertEqual(info.dimensions, "600 × 400")
+            XCTAssertEqual(info.format, "PNG")
+            let decoded = try Studio.decode(url, limit: 600)
+            let ctx = try XCTUnwrap(CGContext(data: nil, width: 600, height: 400, bitsPerComponent: 8,
+                bytesPerRow: 2400, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue))
+            ctx.draw(decoded, in: CGRect(x: 0, y: 0, width: 600, height: 400))
+            let pixels = try XCTUnwrap(ctx.data).assumingMemoryBound(to: UInt8.self)
+            XCTAssertEqual(pixels[3], 0)
+            XCTAssertEqual(pixels[200 * 2400 + 300 * 4 + 3], 255)
+        }
+        XCTAssertEqual(try Data(contentsOf: shot.original), original)
     }
 
     func testBatchExportUsesOnlyCreatedAndCurrentProjects() async throws {

@@ -196,7 +196,7 @@ private struct ExportThumbnail: View {
 
     var body: some View {
         let frame = item.project.frame
-        if EdgeSide.allCases.contains(where: { frame[$0].enabled && frame[$0].transparent && frame[$0].thickness > 0 }) {
+        if frame.photoCornerPercent > 0 || EdgeSide.allCases.contains(where: { frame[$0].enabled && frame[$0].transparent && frame[$0].thickness > 0 }) {
             ZStack {
                 if let image {
                     Checkerboard()

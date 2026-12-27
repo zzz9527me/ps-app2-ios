@@ -79,14 +79,26 @@ struct Adjustment: View {
 }
 struct BorderPanel: View {
     @Bindable var draft: Draft
+    @State private var corners = false
     var body: some View {
         VStack(spacing: 9) {
-            HStack(spacing: 16) {
+            HStack(spacing: 12) {
                 Picker("背景", selection: Binding(get: { draft.frame.backdrop != nil },
                     set: { enabled in draft.change { $0.usePhotoBackground(enabled) } })) {
                     Text("纯色").tag(false)
                     Text("照片模糊").tag(true)
                 }.pickerStyle(.segmented).accessibilityIdentifier("frame.background")
+                Button { corners.toggle() } label: {
+                    HStack(spacing: 5) {
+                        RoundedRectangle(cornerRadius: 5, style: .circular)
+                            .strokeBorder(lineWidth: 1.8).frame(width: 17, height: 16)
+                        Text("圆角").font(.subheadline.weight(.medium))
+                    }.fixedSize().padding(.horizontal, 9).frame(minHeight: 38)
+                        .foregroundStyle(corners ? Color.black : Color.gold)
+                        .background(corners ? Color.gold : Color.gold.opacity(draft.frame.photoCornerPercent > 0 ? 0.14 : 0),
+                                    in: Capsule())
+                }.accessibilityLabel("照片圆角").accessibilityIdentifier("frame.corners")
+                    .accessibilityValue("\(draft.frame.photoCornerPercent.formatted())%")
                 Menu {
                     if let motif = draft.frame.motif {
                         Button("移除「\(motif.catalog.name)」主题装饰", systemImage: "minus.circle") {
@@ -105,41 +117,92 @@ struct BorderPanel: View {
                         .font(.subheadline.weight(.medium)).fixedSize().frame(minHeight: 34)
                 }.accessibilityLabel("选择边饰")
             }
-            if draft.frame.backdrop != nil {
-                effect("模糊", \.strength, 1...100)
-                effect("明暗", \.light, -90...90)
+            if corners {
+                cornerControls
+            } else {
+                bandControls
             }
-            HStack(spacing: 12) {
-                Picker("边框", selection: $draft.side) {
-                    ForEach(EdgeSide.allCases, id: \.self) { Text($0.name).tag($0) }
-                }.pickerStyle(.segmented)
-                Button { draft.change { $0.linked.toggle() } } label: {
-                    Image(systemName: "link").font(.headline).frame(width: 44, height: 38)
-                        .foregroundStyle(draft.frame.linked ? Color.black : .white)
-                        .background(draft.frame.linked ? Color.gold : .white.opacity(0.08), in: Capsule())
-                }.accessibilityLabel("联动四边厚度")
-            }
-            Adjustment(title: draft.frame.linked ? "四边" : "厚度", value: Binding(
-                get: { Double(draft.frame[draft.side].thickness)/100 },
-                set: { v in draft.change { $0.setThickness(Int((v*100).rounded()), on: draft.side) } }
-            ), range: 0...50, onEdit: draft.editingChanged)
+        }
+        #if DEBUG && targetEnvironment(simulator)
+        .onAppear {
+            if ProcessInfo.processInfo.arguments.contains("show-corners") { corners = true }
+        }
+        #endif
+    }
+
+    private var cornerControls: some View {
+        let percent = draft.frame.photoCornerPercent
+        return VStack(spacing: 14) {
             HStack {
-                Toggle("启用", isOn: draft.band(\.enabled))
-                Toggle("透明", isOn: draft.band(\.transparent))
+                Text("照片圆角").font(.subheadline.bold())
                 Spacer()
-                Button("重置为 0%") {
-                    draft.change { $0.setThickness(0, on: draft.side) }
+                Button("完成") { corners = false }.font(.subheadline.bold()).frame(minHeight: 36)
+                    .accessibilityIdentifier("corners.done")
+            }
+            HStack(spacing: 8) {
+                ForEach([0, 5, 12, 25, 50], id: \.self) { amount in
+                    let active = percent == Double(amount)
+                    Button {
+                        draft.change { $0.photoCornerPercent = Double(amount) }
+                    } label: {
+                        VStack(spacing: 7) {
+                            RoundedRectangle(cornerRadius: CGFloat(amount) * 0.24, style: .circular)
+                                .strokeBorder(lineWidth: 1.8).frame(width: 32, height: 24)
+                            Text(amount == 0 ? "直角" : "\(amount)%").font(.caption.weight(.medium))
+                        }.frame(maxWidth: .infinity, minHeight: 70)
+                            .foregroundStyle(active ? Color.gold : Color.white)
+                            .background(active ? Color.gold.opacity(0.12) : Color.white.opacity(0.06),
+                                        in: RoundedRectangle(cornerRadius: 13))
+                            .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(active ? Color.gold : .clear))
+                    }.buttonStyle(.plain)
+                        .accessibilityIdentifier("corners.preset.\(amount)")
+                        .accessibilityAddTraits(active ? .isSelected : [])
                 }
-            }.toggleStyle(.button).font(.subheadline)
-            if draft.frame.backdrop == nil && !draft.frame[draft.side].transparent {
-                Paint(hex: draft.band(\.hex))
             }
-            if draft.layout.canvas == draft.layout.photo {
-                Button("从内置模板开始") { draft.tool = 4 }.font(.subheadline.bold())
-            }
-            Text(draft.frame.backdrop == nil ? "以照片短边为准 · 0–50% · 点数值精调" : "模糊仅用于不透明边框，原图保持清晰。")
+            Adjustment(title: "半径", value: Binding(
+                get: { draft.frame.photoCornerPercent },
+                set: { value in draft.change { $0.photoCornerPercent = value } }
+            ), range: 0...50, onEdit: draft.editingChanged)
+            Text("按照片短边的比例调整四角 · 点数值精调")
                 .font(.caption).foregroundStyle(.secondary)
         }
+    }
+
+    @ViewBuilder private var bandControls: some View {
+        if draft.frame.backdrop != nil {
+            effect("模糊", \.strength, 1...100)
+            effect("明暗", \.light, -90...90)
+        }
+        HStack(spacing: 12) {
+            Picker("边框", selection: $draft.side) {
+                ForEach(EdgeSide.allCases, id: \.self) { Text($0.name).tag($0) }
+            }.pickerStyle(.segmented)
+            Button { draft.change { $0.linked.toggle() } } label: {
+                Image(systemName: "link").font(.headline).frame(width: 44, height: 38)
+                    .foregroundStyle(draft.frame.linked ? Color.black : .white)
+                    .background(draft.frame.linked ? Color.gold : .white.opacity(0.08), in: Capsule())
+            }.accessibilityLabel("联动四边厚度")
+        }
+        Adjustment(title: draft.frame.linked ? "四边" : "厚度", value: Binding(
+            get: { Double(draft.frame[draft.side].thickness)/100 },
+            set: { v in draft.change { $0.setThickness(Int((v*100).rounded()), on: draft.side) } }
+        ), range: 0...50, onEdit: draft.editingChanged)
+        HStack {
+            Toggle("启用", isOn: draft.band(\.enabled))
+            Toggle("透明", isOn: draft.band(\.transparent))
+            Spacer()
+            Button("重置为 0%") {
+                draft.change { $0.setThickness(0, on: draft.side) }
+            }
+        }.toggleStyle(.button).font(.subheadline)
+        if draft.frame.backdrop == nil && !draft.frame[draft.side].transparent {
+            Paint(hex: draft.band(\.hex))
+        }
+        if draft.layout.canvas == draft.layout.photo {
+            Button("从内置模板开始") { draft.tool = 4 }.font(.subheadline.bold())
+        }
+        Text(draft.frame.backdrop == nil ? "以照片短边为准 · 0–50% · 点数值精调" : "模糊仅用于不透明边框，原图保持清晰。")
+            .font(.caption).foregroundStyle(.secondary)
     }
     private func effect(_ title: String, _ key: WritableKeyPath<PhotoBackdrop, Double>,
                         _ range: ClosedRange<Double>) -> some View {

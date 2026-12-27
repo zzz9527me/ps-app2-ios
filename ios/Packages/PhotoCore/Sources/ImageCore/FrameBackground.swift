@@ -16,8 +16,22 @@ enum FrameBackground {
         guard !edges.isEmpty else { return }
         ctx.saveGState()
         defer { ctx.restoreGState() }
-        // One continuous background. Clipping also keeps transparent pixels in a PNG foreground clear.
-        ctx.addRects(edges.map { layout.band($0) })
+        // Extend the adjacent band under each arc. The foreground supplies the single
+        // antialiased boundary, so the join has no translucent seam.
+        var areas = edges.map { ($0, layout.band($0)) }
+        let r = layout.photoRadius
+        if r > 0 {
+            for horizontal in [EdgeSide.top, .bottom] {
+                for vertical in [EdgeSide.left, .right] {
+                    let side = layout.band(horizontal).isEmpty ? vertical : horizontal
+                    guard edges.contains(side) else { continue }
+                    let x = vertical == .left ? layout.photo.minX : layout.photo.maxX - r
+                    let y = horizontal == .top ? layout.photo.minY : layout.photo.maxY - r
+                    areas.append((side, CGRect(x: x, y: y, width: r, height: r)))
+                }
+            }
+        }
+        ctx.addRects(areas.map { $0.1 })
         ctx.clip()
         if let settings = frame.backdrop {
             try Task.checkCancellation()
@@ -35,9 +49,9 @@ enum FrameBackground {
                 ctx.fill(layout.canvas)
             }
         } else {
-            for edge in edges {
+            for (edge, rect) in areas {
                 ctx.setFillColor(color(frame[edge].hex))
-                ctx.fill(layout.band(edge))
+                ctx.fill(rect)
             }
         }
         if let motif = frame.motif {
@@ -77,12 +91,26 @@ enum FrameBackground {
     private static func decorate(_ trim: FrameTrim, _ layout: Layout, in ctx: CGContext) {
         let u = layout.short / 100
         let canvas = layout.canvas, photo = layout.photo
+        func strokePhoto(outset: CGFloat, width: CGFloat) {
+            if layout.photoRadius > 0 {
+                ctx.addPath(layout.roundedPhoto(outset: outset))
+                ctx.setLineWidth(width)
+                ctx.strokePath()
+            } else {
+                ctx.stroke(photo.insetBy(dx: -outset, dy: -outset), width: width)
+            }
+        }
         switch trim {
         case .lift:
             ctx.setShadow(offset: CGSize(width: 0, height: -u * abs(ctx.ctm.d) * 0.65),
                           blur: 2.3 * u * abs(ctx.ctm.d), color: color("10121C", alpha: 0.48))
             ctx.setFillColor(color("FFFFFF"))
-            ctx.fill(photo.insetBy(dx: -0.55*u, dy: -0.55*u))
+            if layout.photoRadius > 0 {
+                ctx.addPath(layout.roundedPhoto(outset: 0.55*u))
+                ctx.fillPath()
+            } else {
+                ctx.fill(photo.insetBy(dx: -0.55*u, dy: -0.55*u))
+            }
         case .stripe:
             let band = layout.band(.bottom)
             let colors = ["E47252", "EAA940", "EBD266", "73AB91", "6083B5"]
@@ -114,7 +142,7 @@ enum FrameBackground {
             }
         case .gold:
             ctx.setStrokeColor(color("D4B680"))
-            ctx.stroke(photo.insetBy(dx: -1.3*u, dy: -1.3*u), width: 0.25*u)
+            strokePhoto(outset: 1.3*u, width: 0.25*u)
             ctx.stroke(canvas.insetBy(dx: 1.5*u, dy: 1.5*u), width: 0.12*u)
         case .finder:
             ctx.setStrokeColor(color("FCF6E9"))
@@ -131,7 +159,7 @@ enum FrameBackground {
             }
         case .outline:
             ctx.setStrokeColor(color("FFFFFF", alpha: 0.90))
-            ctx.stroke(photo.insetBy(dx: -1.4*u, dy: -1.4*u), width: 0.5*u)
+            strokePhoto(outset: 1.4*u, width: 0.5*u)
         }
     }
 }

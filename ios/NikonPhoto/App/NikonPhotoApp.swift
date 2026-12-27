@@ -51,12 +51,15 @@ import ImageCore
                             "show-gold": "黑金典藏", "show-finder": "雾蓝取景", "show-forest": "森林日记",
                             "show-folio": "侧栏画册"]
             let example = args.compactMap { examples[$0] }.first
-            let editorScreens = ["studio", "aligned", "export", "templates", "text", "icons", "brands", "library", "collection"]
+            let editorScreens = ["studio", "corners", "aligned", "export", "templates", "text", "icons", "brands", "library", "collection"]
             if example != nil || editorScreens.contains(where: { args.contains("show-"+$0) }) {
                 try await sample()
                 if let shot = editor?.shot {
                     if let example {
                         editor?.initial = FramePresets.choices(for: shot).first { $0.name == example }?.frame ?? .signature
+                    }
+                    if args.contains("show-corners") {
+                        editor?.initial.photoCornerPercent = 12
                     }
                     if args.contains("show-collection") {
                         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("FrameProofs")

@@ -56,9 +56,10 @@ python3 ios/Scripts/check_project.py "$RUNNER_TEMP/native.json" "$RUNNER_TEMP/co
 xcodebuild "${args[@]}" build
 xcrun simctl bootstatus "$id" -b
 xcrun simctl install "$id" "$derived/Build/Products/Debug-iphonesimulator/NikonPhoto.app"
-for screen in home import recipes studio aligned gallery templates library brands blur instant film export text icons batch projects exports batch-result recovery review camera cloud; do
+for screen in home import recipes studio corners rounded-blur aligned gallery templates library brands blur instant film export text icons batch projects exports batch-result recovery review camera cloud; do
   args_screen=("show-$screen")
   if [[ "$screen" == batch-result ]]; then args_screen+=(show-batch); fi
+  if [[ "$screen" == rounded-blur ]]; then args_screen+=(show-blur show-corners); fi
   xcrun simctl launch --terminate-running-process "$id" com.example.NikonPhoto -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN "${args_screen[@]}"
   sleep 5
   xcrun simctl io "$id" screenshot "$out/$screen.png"

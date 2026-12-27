@@ -52,6 +52,81 @@ private func sample(_ image: CGImage, _ x: Int, _ y: Int) throws -> [Int] {
     }
 }
 
+@Test func roundedPhotoFollowsTheFrameAtBothResolutions() throws {
+    let source = try splitPhoto()
+    var frame = Frame()
+    frame.linked = true
+    frame.setThickness(1000, on: .top)
+    for edge in EdgeSide.allCases { frame[edge].hex = "00FF00" }
+    frame.photoCornerPercent = 20
+    func draw(_ width: Int) throws -> CGImage {
+        try Studio.render(source, layout: frame.layout(400, 300), frame: frame, width: width)
+    }
+    for divisor in [1, 2] {
+        let result = try draw(460 / divisor)
+        #expect(result.height == 360 / divisor)
+        for x in [34, 425] {
+            for y in [34, 325] {
+                #expect(try sample(result, x/divisor, y/divisor) == [0,255,0,255])
+            }
+        }
+        #expect(try sample(result, 60/divisor, 60/divisor) == [255,0,0,255])
+        #expect(try sample(result, 410/divisor, 180/divisor) == [0,0,255,255])
+        let pixels = try #require(result.dataProvider?.data)
+        let p = try #require(CFDataGetBytePtr(pixels))
+        var antialiased = 0, holes = 0
+        for y in (30/divisor)..<(90/divisor) {
+            for x in (30/divisor)..<(90/divisor) {
+                let i = y * result.bytesPerRow + x * 4
+                if p[i] > 0 && p[i+1] > 0 { antialiased += 1 }
+                if p[i+3] != 255 { holes += 1 }
+            }
+        }
+        #expect(antialiased > 0)
+        #expect(holes == 0)
+    }
+    frame[.top].transparent = true
+    #expect(try sample(draw(460), 34, 34)[3] == 0)
+    #expect(try sample(draw(460), 34, 325) == [0,255,0,255])
+    frame[.top].transparent = false
+    frame.backdrop = PhotoBackdrop(strength: 60, light: -65)
+    for trim in [FrameTrim.lift, .outline, .gold] {
+        frame.trim = trim
+        let output = try draw(460)
+        let corner = try sample(output, 33, 33)
+        #expect(corner[0] < 130 && corner[3] == 255)
+        #expect(try sample(output, 180, 100) == [255,0,0,255])
+    }
+    frame.photoCornerPercent = 0
+    #expect(try sample(draw(460), 34, 34) == [255,0,0,255])
+}
+
+@Test func roundedPhotoPreservesAlphaAndExportMatte() throws {
+    let source = try splitPhoto()
+    var frame = Frame()
+    frame.photoCornerPercent = 50
+    let layout = frame.layout(400, 300)
+    let png = try Studio.render(source, layout: layout, frame: frame, width: 400)
+    #expect(try sample(png, 1, 1)[3] == 0)
+    #expect(try sample(png, 200, 150)[3] == 255)
+    let matte = try Studio.render(source, layout: layout, frame: frame, width: 400, background: "FFFFFF")
+    #expect(try sample(matte, 1, 1) == [255,255,255,255])
+    // The exposed frame fills the cutouts only. It must never show through a transparent source.
+    let blank = try #require(CGContext(data: nil, width: 400, height: 300, bitsPerComponent: 8, bytesPerRow: 0,
+        space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    blank.clear(CGRect(x: 0, y: 0, width: 400, height: 300))
+    let clear = try #require(blank.makeImage())
+    frame.linked = true
+    frame.setThickness(1000, on: .bottom)
+    frame[.top].hex = "000000"
+    let boxed = frame.layout(400, 300)
+    let transparent = try Studio.render(clear, layout: boxed, frame: frame, width: 460)
+    #expect(try sample(transparent, 34, 34) == [0,0,0,255])
+    #expect(try sample(transparent, 125, 125)[3] == 0)
+    let flattened = try Studio.render(clear, layout: boxed, frame: frame, width: 460, background: "00FF00")
+    #expect(try sample(flattened, 125, 125) == [0,255,0,255])
+}
+
 @Test func fullImageBlurAndCleanForeground() throws {
     var frame = Frame()
     frame.usePhotoBackground(true)

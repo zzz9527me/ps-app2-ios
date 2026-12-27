@@ -32,6 +32,37 @@ import PhotoDomain
     #expect(edit.backdrop == nil && edit.trim == .lift)
 }
 
+@Test func photoCornersScaleAndRestoreWithoutChangingLayout() throws {
+    var frame = Frame()
+    frame.setThickness(800, on: .left)
+    let legacy = try JSONEncoder().encode(frame)
+    #expect(!String(decoding: legacy, as: UTF8.self).contains("cornerTenths"))
+    let old = try JSONDecoder().decode(Frame.self, from: legacy)
+    #expect(old.photoCornerPercent == 0)
+    let plain = frame.layout(3000, 2000)
+    var history = Timeline(old)
+    frame.photoCornerPercent = 12.34
+    history.commit(frame)
+    let saved = try JSONEncoder().encode(frame.templateSnapshot)
+    let decoded = try JSONDecoder().decode(Frame.self, from: saved)
+    #expect(decoded.photoCornerPercent == 12.3)
+    #expect(decoded.layout(3000, 2000).photoRadius == 246)
+    #expect(decoded.layout(1000, 2000).photoRadius == 123)
+    #expect(decoded.layout(3000, 2000).canvas == plain.canvas)
+    #expect(decoded.layout(3000, 2000).photo == plain.photo)
+    frame.photoCornerPercent = 51
+    #expect(frame.layout(500, 500).photoRadius == 250)
+    history.commit(frame)
+    history.undo()
+    #expect(history.value == decoded)
+    history.undo()
+    #expect(history.value == old)
+    history.redo()
+    #expect(history.value == decoded)
+    frame.photoCornerPercent = -1
+    #expect(frame == old)
+}
+
 @Test func allCollectionIdentifiersRoundTrip() throws {
     let items = FrameMotif.allCases
     #expect(items.count == 50)

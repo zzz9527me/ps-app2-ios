@@ -149,6 +149,37 @@ final class LaunchTests: XCTestCase {
     }
 
     @MainActor
+    func testPhotoCornerControlsUndoResetAndExport() {
+        let app = isolatedApp()
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "show-studio"]
+        app.launch()
+        let open = app.buttons["frame.corners"]
+        XCTAssertTrue(open.waitForExistence(timeout: 15))
+        open.tap()
+        let square = app.buttons["corners.preset.0"]
+        let preset = app.buttons["corners.preset.12"]
+        XCTAssertTrue(square.waitForExistence(timeout: 6))
+        XCTAssertTrue(square.isSelected)
+        preset.tap()
+        XCTAssertTrue(preset.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        app.buttons["撤销"].tap()
+        XCTAssertTrue(square.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        app.buttons["重做"].tap()
+        XCTAssertTrue(preset.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        app.sliders.firstMatch.adjust(toNormalizedSliderPosition: 0.75)
+        XCTAssertFalse(preset.isSelected)
+        square.tap()
+        XCTAssertTrue(square.isSelected)
+        preset.tap()
+        app.buttons["corners.done"].tap()
+        XCTAssertFalse(square.exists)
+        let export = app.buttons["export.frame"]
+        XCTAssertTrue(export.wait(for: \.isEnabled, toEqual: true, timeout: 6))
+        export.tap()
+        XCTAssertTrue(app.buttons["generate.frame"].waitForExistence(timeout: 8))
+    }
+
+    @MainActor
     func testExportAfterThicknessDragUsesUpdatedCanvas() throws {
         let app = isolatedApp()
         app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "show-studio"]

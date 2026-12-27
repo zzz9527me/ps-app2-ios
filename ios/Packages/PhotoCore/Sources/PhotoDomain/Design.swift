@@ -71,6 +71,16 @@ public struct Frame: Codable, Equatable, Sendable {
     public var trim: FrameTrim?
     public var motif: FrameMotif?
     public var rawExposure: Double?
+    // Nil keeps legacy designs square and makes resetting to zero identical to a new frame.
+    private var cornerTenths: Int?
+    public var photoCornerPercent: Double {
+        get { Double(min(500, max(0, cornerTenths ?? 0))) / 10 }
+        set {
+            guard newValue.isFinite else { return }
+            let value = Int((min(50, max(0, newValue)) * 10).rounded())
+            cornerTenths = value == 0 ? nil : value
+        }
+    }
     public var linked = false
     public var layers = [Mark]()
     private var bands = Array(repeating: Band(thickness: 0), count: 4)
@@ -110,11 +120,13 @@ public struct Frame: Codable, Equatable, Sendable {
         let t = self[.top].pixels(short), b = self[.bottom].pixels(short)
         let l = self[.left].pixels(short), r = self[.right].pixels(short)
         return Layout(canvas: CGRect(x: 0, y: 0, width: width+l+r, height: height+t+b),
-                      photo: CGRect(x: l, y: t, width: width, height: height))
+                      photo: CGRect(x: l, y: t, width: width, height: height),
+                      photoRadius: CGFloat(short) * photoCornerPercent / 100)
     }
 }
 public struct Layout: Sendable {
     public let canvas, photo: CGRect
+    public let photoRadius: CGFloat
     public var short: CGFloat { min(photo.width, photo.height) }
     public func band(_ side: EdgeSide) -> CGRect {
         switch side {
