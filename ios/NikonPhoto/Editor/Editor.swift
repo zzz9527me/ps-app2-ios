@@ -15,7 +15,6 @@ struct Editor: View {
     @State private var template = false
     @State private var name = ""
     @State private var target: Design?
-    @State private var exporting = false
     @State private var saving = false
     @State private var notice: String?
     @State private var clear = false
@@ -65,14 +64,14 @@ struct Editor: View {
                 if args.contains("show-brands") { draft.select(draft.frame.layers.first?.id) }
                 if args.contains("show-icons") { draft.tool = 2 }
                 if args.contains("show-templates") || args.contains("show-library") { draft.tool = 4 }
-                if args.contains("show-export") { exporting = true }
+                if args.contains("show-export") { draft.requestExport() }
             }
             #endif
         }
         .sheet(isPresented: $browsing) {
             TemplateBrowser(draft: draft)
         }
-        .sheet(isPresented: $exporting) { ExportView(draft: draft) }
+        .sheet(isPresented: $d.exporting) { ExportView(draft: draft) }
         .message($d.error)
         .confirmationDialog("离开相框编辑器？", isPresented: $exit, titleVisibility: .visible) {
             Button("保存项目并退出") { saveAndLeave = true; requestName() }
@@ -121,11 +120,11 @@ struct Editor: View {
             Spacer()
             Button("保存") { requestName() }.font(.subheadline.weight(.medium)).padding(.horizontal, 6)
                 .disabled(draft.pending != nil || saving).accessibilityIdentifier("save.project")
-            Button { exporting = true } label: {
+            Button { draft.requestExport() } label: {
                 Text("导出").font(.subheadline.bold()).foregroundStyle(.black).padding(.horizontal, 16)
                     .frame(height: 38).background(Color.gold, in: Capsule())
-            }.accessibilityIdentifier("export.frame").disabled(!draft.ready || draft.pending != nil)
-                .opacity(draft.ready && draft.pending == nil ? 1 : 0.42)
+            }.accessibilityIdentifier("export.frame").disabled(!draft.canRequestExport)
+                .opacity(draft.canRequestExport ? 1 : 0.42)
             }
         }.foregroundStyle(.white).padding(.horizontal, 14).padding(.vertical, 5).disabled(saving)
     }

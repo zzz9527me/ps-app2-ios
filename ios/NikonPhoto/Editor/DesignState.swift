@@ -60,7 +60,9 @@ actor Painter {
     var saveError: String?
     var writing: Task<Void, Never>?
     var history: Timeline<Frame>
-    var frame: Frame
+    var frame: Frame {
+        didSet { exportAfterDraw = false }
+    }
     var baseline: Frame
     var selected: UUID?
     var side: EdgeSide = .bottom
@@ -75,7 +77,17 @@ actor Painter {
     var dirty: Bool { frame != baseline || (project == nil && baseline != Frame()) }
     var layout: PhotoDomain.Layout { frame.layout(shot.info.width, shot.info.height) }
     var mark: Mark? { frame.layers.first { $0.id == selected } }
+    // Keep the button stable between previews. Only a matching, valid render may open the sheet.
+    private var exportAfterDraw = false
+    var exporting = false
+    var canRequestExport: Bool { pending == nil && rendered != nil && preview?.conflicts.isEmpty == true }
     var ready: Bool { rendered == frame && preview?.conflicts.isEmpty == true }
+    func requestExport() {
+        guard canRequestExport else { return }
+        if ready { exporting = true }
+        else { exportAfterDraw = true }
+    }
+
     init(_ session: Session) {
         shot = session.shot
         painter = Painter(shot)
@@ -239,6 +251,15 @@ actor Painter {
             guard !Task.isCancelled, frame == current else { return }
             preview = output
             rendered = current
-        } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+            if exportAfterDraw {
+                exportAfterDraw = false
+                exporting = canRequestExport
+            }
+        } catch {
+            guard !Task.isCancelled, frame == current else { return }
+            rendered = nil
+            exportAfterDraw = false
+            self.error = error.localizedDescription
+        }
     }
 }

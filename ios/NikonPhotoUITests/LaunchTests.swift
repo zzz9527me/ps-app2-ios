@@ -74,6 +74,27 @@ final class LaunchTests: XCTestCase {
     }
 
     @MainActor
+    func testExportAfterThicknessDragUsesUpdatedCanvas() throws {
+        let app = isolatedApp()
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "show-studio"]
+        app.launch()
+        let export = app.buttons["export.frame"]
+        XCTAssertTrue(export.waitForExistence(timeout: 15))
+        XCTAssertTrue(export.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        let canvas = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "双指缩放")).firstMatch
+        let original = canvas.label
+        app.sliders.firstMatch.adjust(toNormalizedSliderPosition: 0.65)
+        XCTAssertTrue(export.isEnabled)
+        let adjusted = canvas.label
+        XCTAssertNotEqual(adjusted, original)
+        let size = try XCTUnwrap(adjusted.components(separatedBy: " px").first)
+        export.tap()
+        let summary = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", size + " px")).firstMatch
+        XCTAssertTrue(app.buttons["generate.frame"].waitForExistence(timeout: 8))
+        XCTAssertTrue(summary.waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testBlurCameraFavoritesAndTemplateTrial() {
         let app = isolatedApp()
         app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "show-studio"]

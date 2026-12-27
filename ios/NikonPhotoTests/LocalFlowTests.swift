@@ -56,6 +56,80 @@ import Foundation
         try await store.delete(restored)
     }
 
+    func testExportStaysAvailableDuringThicknessEditsAndWaitsForLatestPreview() async throws {
+        let store = try await Vault.open()
+        let url = try XCTUnwrap(Bundle.main.url(forResource: "Alpenglow", withExtension: "jpg"))
+        let (shot, _) = try await store.ingest(url, name: nil)
+        let draft = Draft(Session(shot: shot, initial: .signature))
+        XCTAssertFalse(draft.canRequestExport)
+        await draft.draw()
+        XCTAssertTrue(draft.canRequestExport)
+        draft.editingChanged(true)
+        for thickness in stride(from: 1400, through: 2000, by: 100) {
+            draft.change { $0.setThickness(thickness, on: .bottom) }
+            XCTAssertFalse(draft.ready)
+            XCTAssertTrue(draft.canRequestExport)
+            if thickness.isMultiple(of: 300) {
+                await draft.draw()
+                XCTAssertTrue(draft.canRequestExport)
+            }
+        }
+        draft.editingChanged(false)
+        draft.requestExport()
+        XCTAssertFalse(draft.exporting)
+        await draft.draw()
+        XCTAssertTrue(draft.exporting)
+        XCTAssertEqual(draft.rendered, draft.frame)
+        XCTAssertEqual(draft.layout.canvas.height, 1984)
+        draft.exporting = false
+        await draft.draw()
+        XCTAssertFalse(draft.exporting)
+        draft.requestExport()
+        XCTAssertTrue(draft.exporting)
+    }
+
+    func testExportRejectsSupersededConflictingAndFailedPreviews() async throws {
+        guard Vault.directory.path.hasPrefix(FileManager.default.temporaryDirectory.path) else {
+            XCTFail("Tests must use a temporary directory")
+            return
+        }
+        let store = try await Vault.open()
+        let url = try XCTUnwrap(Bundle.main.url(forResource: "Alpenglow", withExtension: "jpg"))
+        let (shot, _) = try await store.ingest(url, name: nil)
+        let draft = Draft(Session(shot: shot, initial: .signature))
+        await draft.draw()
+        draft.change { $0.setThickness(1500, on: .bottom) }
+        draft.requestExport()
+        draft.change { $0.setThickness(1600, on: .bottom) }
+        await draft.draw()
+        XCTAssertFalse(draft.exporting)
+        draft.apply(try XCTUnwrap(FramePresets.choices(for: shot).first))
+        XCTAssertFalse(draft.canRequestExport)
+        draft.cancelTemplate()
+        draft.change { $0.setThickness(0, on: .bottom) }
+        draft.requestExport()
+        await draft.draw()
+        XCTAssertFalse(draft.canRequestExport)
+        XCTAssertFalse(draft.exporting)
+        draft.undo()
+        await draft.draw()
+        XCTAssertTrue(draft.canRequestExport)
+        XCTAssertFalse(draft.exporting)
+
+        // Force a fresh decode after removing only the temporary test copy.
+        try await store.delete(shot)
+        draft.change { $0.rawExposure = 1 }
+        draft.requestExport()
+        await draft.draw()
+        XCTAssertNotNil(draft.error)
+        XCTAssertFalse(draft.canRequestExport)
+        XCTAssertFalse(draft.exporting)
+        draft.undo()
+        await draft.draw()
+        XCTAssertTrue(draft.canRequestExport)
+        XCTAssertFalse(draft.exporting)
+    }
+
     func testContinuousEditsUseOneHistoryStep() async throws {
         guard Vault.directory.path.hasPrefix(FileManager.default.temporaryDirectory.path) else {
             XCTFail("Tests must use a temporary directory")
