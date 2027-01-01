@@ -139,6 +139,7 @@ extension Frame {
 
 @main struct NikonPhotoApp: App {
     @State private var library = Library()
+    @State private var recipeCamera = RecipeCameraClient()
     var body: some Scene {
         WindowGroup {
             @Bindable var model = library
@@ -170,6 +171,7 @@ extension Frame {
                 }
             }
             .environment(library)
+            .environment(recipeCamera)
             .tint(.gold)
             .preferredColorScheme(.dark)
         }

@@ -1,7 +1,7 @@
 import Foundation
 import PhotoDomain
 
-struct TonalRecipe: Identifiable, Decodable, Sendable {
+struct TonalRecipe: Identifiable, Decodable, Sendable, Hashable {
     let id: String
     let name: String
     let cat: String
@@ -11,6 +11,7 @@ struct TonalRecipe: Identifiable, Decodable, Sendable {
     let payload: String
 
     var wirePayload: Data? { Data(base64Encoded: payload) }
+    var spec: PictureControlSpec? { wirePayload.flatMap(PictureControlSpec.init) }
     var availableForCamera: Bool {
         guard let wire = wirePayload else { return false }
         return PictureControlWire.isValid(wire)

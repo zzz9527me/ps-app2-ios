@@ -40,15 +40,22 @@ final class LaunchTests: XCTestCase {
     }
 
     @MainActor
-    func testTonalRecipeLibraryOpensCameraSyncGuide() {
+    func testTonalRecipeDetailShowsPreviewParametersAndSync() {
         let app = isolatedApp()
         app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "show-cloud"]
         app.launch()
         let recipe = app.buttons["recipe.library.soft-portrait"]
         XCTAssertTrue(recipe.waitForExistence(timeout: 12))
         recipe.tap()
-        XCTAssertTrue(app.buttons["recipe.sync.connect"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["recipe.detail.sync"].waitForExistence(timeout: 12))
         XCTAssertTrue(app.staticTexts["柔和人像"].exists)
+        XCTAssertTrue(app.staticTexts["实际写入参数"].exists)
+        XCTAssertTrue(app.segmentedControls.buttons["方案效果"].exists)
+        let sync = app.buttons["recipe.detail.sync"]
+        for _ in 0..<4 where !sync.isHittable { app.swipeUp() }
+        XCTAssertTrue(sync.isHittable)
+        sync.tap()
+        XCTAssertTrue(app.buttons["recipe.sync.connect"].waitForExistence(timeout: 8))
         XCTAssertFalse(XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch.exists)
     }
 

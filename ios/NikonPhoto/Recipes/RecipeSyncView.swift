@@ -161,8 +161,8 @@ import PhotoDomain
 struct RecipeSyncView: View {
     let recipe: TonalRecipe
     @Environment(\.dismiss) private var dismiss
+    @Environment(RecipeCameraClient.self) private var client
     @AppStorage("camera.lastHost") private var host = CameraPolicy.defaultHost
-    @State private var client = RecipeCameraClient()
     @State private var selectedSlot = 1
     @State private var activate = false
     @State private var confirmOverwrite = false
@@ -200,7 +200,6 @@ struct RecipeSyncView: View {
             } message: {
                 Text("\(selected?.code ?? "") 当前为「\(selected?.name ?? "已有机身方案")」。此操作只覆盖该优化校准槽，不删除照片，但原有自定义校准将被替换。")
             }
-            .onDisappear { client.disconnect() }
             .interactiveDismissDisabled(client.busy)
         }
     }

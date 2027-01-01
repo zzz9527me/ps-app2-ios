@@ -55,3 +55,54 @@ public struct PictureControlWriteResult: Sendable, Equatable {
         self.active = active
     }
 }
+
+public struct PictureControlPoint: Sendable, Equatable {
+    public let x, y: Int
+    public var xFraction: Double { Double(x) / 255 }
+    public var yFraction: Double { Double(y) / 255 }
+    public init(x: Int, y: Int) { self.x = x; self.y = y }
+}
+
+/// Values decoded from the actual 614-byte payload sent to the camera. The
+/// parameter bytes are authoritative even when the source catalogue omits them.
+public struct PictureControlSpec: Sendable, Equatable {
+    public let name: String
+    public let quickSharpening, sharpening, midRangeSharpening, clarity: Double
+    public let contrast, brightness, saturation: Double
+    public let controlPoints: [PictureControlPoint]
+    public let toneCurve: [UInt8]
+
+    public init?(_ data: Data) {
+        guard PictureControlWire.isValid(data) else { return nil }
+        let bytes = [UInt8](data)
+        name = PictureControlWire.name(in: data)
+        func signed(_ offset: Int, step: Double) -> Double {
+            Double(Int8(bitPattern: bytes[offset])) * step
+        }
+        quickSharpening = signed(0x18, step: 1)
+        sharpening = signed(0x19, step: 0.25)
+        midRangeSharpening = signed(0x1A, step: 0.25)
+        clarity = signed(0x1B, step: 0.25)
+        contrast = signed(0x1C, step: 0.25)
+        brightness = signed(0x1D, step: 0.25)
+        saturation = signed(0x1E, step: 0.25)
+        if bytes.count == PictureControlWire.fullLength {
+            controlPoints = stride(from: 0x2F, to: 0x37, by: 2).map {
+                PictureControlPoint(x: Int(bytes[$0]), y: Int(bytes[$0 + 1]))
+            }
+            toneCurve = (0..<256).map { index in
+                let offset = 0x66 + index * 2
+                let value = Int(bytes[offset]) << 8 | Int(bytes[offset + 1])
+                return UInt8(clamping: Int((Double(value) / 32_767 * 255).rounded()))
+            }
+        } else {
+            controlPoints = []
+            toneCurve = []
+        }
+    }
+
+    public func output(for input: Int) -> Int {
+        guard !toneCurve.isEmpty else { return input }
+        return Int(toneCurve[max(0, min(255, input))])
+    }
+}

@@ -17,7 +17,6 @@ struct CloudView: View {
     @State private var query = ""
     @State private var page = 0
     @State private var category = "全部"
-    @State private var syncRecipe: TonalRecipe?
     private let presets = TonalRecipeCollection.bundled.presets
     private var website: URL { international ? ControlFile.global : ControlFile.china }
     private var controls: [SavedControl] {
@@ -37,6 +36,7 @@ struct CloudView: View {
             }
             .navigationTitle("色彩方案与相机同步").navigationBarTitleDisplayMode(.inline)
             .background(Color.night.ignoresSafeArea())
+            .navigationDestination(for: TonalRecipe.self) { RecipeDetailView(recipe: $0) }
             .toolbar { Button("完成") { dismiss() }.disabled(working != nil) }
             .fileImporter(isPresented: $files, allowedContentTypes: [.data]) { result in
                 guard let url = selected(result) else { return }
@@ -54,7 +54,6 @@ struct CloudView: View {
                 }
             }
             .message($message)
-            .sheet(item: $syncRecipe) { RecipeSyncView(recipe: $0) }
             .alert("从手机移除文件？", isPresented: presenting($removing), presenting: removing) { file in
                 Button("移除", role: .destructive) { run { store in try await store.removeControl(file); return nil } }
                 Button("取消", role: .cancel) {}
@@ -130,7 +129,7 @@ struct CloudView: View {
         }
     }
     private func recipeRow(_ recipe: TonalRecipe) -> some View {
-        Button { syncRecipe = recipe } label: {
+        NavigationLink(value: recipe) {
             HStack(spacing: 14) {
                 Image(systemName: "camera.filters").font(.title3).foregroundStyle(Color.gold)
                     .frame(width: 44, height: 52).background(Color.gold.opacity(0.1), in: RoundedRectangle(cornerRadius: 13))
@@ -142,7 +141,7 @@ struct CloudView: View {
                 Spacer(minLength: 4)
                 VStack(spacing: 3) {
                     Image(systemName: "square.and.arrow.down").foregroundStyle(Color.gold)
-                    Text("同步").font(.caption2.bold()).foregroundStyle(Color.gold)
+                    Text("详情").font(.caption2.bold()).foregroundStyle(Color.gold)
                 }
             }.padding(14).background(Color.panel, in: RoundedRectangle(cornerRadius: 18))
         }.buttonStyle(.plain).accessibilityIdentifier("recipe.library.\(recipe.id)")
