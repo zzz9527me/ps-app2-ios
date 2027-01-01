@@ -95,8 +95,7 @@ def check(project, package):
             enabled.add(test.find("BuildableReference").get("BlueprintName"))
     require(enabled == expected, f"Unexpected test selection {enabled}")
 
-    purposes = {"NSBluetoothAlwaysUsageDescription", "NSLocalNetworkUsageDescription",
-                "NSPhotoLibraryAddUsageDescription"}
+    purposes = {"NSLocalNetworkUsageDescription", "NSPhotoLibraryAddUsageDescription"}
     info = plistlib.loads((IOS / "NikonPhoto/Info.plist").read_bytes())
     require(all(info.get(key) for key in purposes), "Missing permission descriptions")
     require(not {"NSPhotoLibraryUsageDescription", "NSBonjourServices"} & info.keys(),

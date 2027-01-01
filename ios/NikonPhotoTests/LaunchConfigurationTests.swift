@@ -9,9 +9,9 @@ final class LaunchConfigurationTests: XCTestCase {
 
     func testPurposeStringsAreLocalizedAndAddOnly() throws {
         let app = Bundle.main
-        let required = ["NSBluetoothAlwaysUsageDescription", "NSLocalNetworkUsageDescription",
-                        "NSPhotoLibraryAddUsageDescription"]
+        let required = ["NSLocalNetworkUsageDescription", "NSPhotoLibraryAddUsageDescription"]
         XCTAssertNil(app.infoDictionary?["NSPhotoLibraryUsageDescription"])
+        XCTAssertNil(app.infoDictionary?["NSBluetoothAlwaysUsageDescription"])
         for key in required {
             let fallback = try XCTUnwrap(app.infoDictionary?[key] as? String)
             XCTAssertFalse(fallback.isEmpty)

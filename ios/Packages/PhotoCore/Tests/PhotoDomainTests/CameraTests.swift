@@ -27,7 +27,7 @@ import Testing
 }
 
 @Test func onlyReadOperationsAreSupportedAndLengthsAreBounded() throws {
-    #expect(Set(PTPOperation.allCases.map(\.rawValue)) == [0x1001,0x1002,0x1003,0x1004,0x1007,0x1008,0x1009,0x100A])
+    #expect(Set(PTPOperation.allCases.map(\.rawValue)) == [0x1001,0x1002,0x1003,0x1004,0x1007,0x1008,0x1009,0x100A,0x101B])
     let packet = PTP.request(.object, transaction: 3, parameters: [35])
     #expect(Array(packet) == [22,0,0,0, 6,0,0,0, 1,0,0,0, 9,16, 3,0,0,0, 35,0,0,0])
     #expect(try PTP.handles(Data([2,0,0,0, 7,0,0,0, 9,0,0,0])) == [7,9])
@@ -55,6 +55,11 @@ import Testing
     try stream.accept(type: 7, prefix: ok, payload: 0)
     #expect(stream.complete)
     #expect(throws: (any Error).self) { try stream.accept(type: 7, prefix: ok, payload: 0) }
+
+    var reopening = PTPTransfer(transaction: 4, limit: 0,
+                                acceptedResponses: [PTP.responseOK, PTP.responseSessionAlreadyOpen])
+    try reopening.accept(type: 7, prefix: Data([30,32,4,0,0,0]), payload: 0)
+    #expect(reopening.complete)
 }
 
 @Test func rejectMalformedObjectAndWrongStorage() throws {
@@ -67,4 +72,22 @@ import Testing
     for i in 0..<info.count {
         #expect(throws: (any Error).self) { try PTPPhoto(id: 17, storage: 65537, bytes: info.prefix(i)) }
     }
+}
+
+@Test func associationIsRecognisedByFormatOrTypeAndNeverDownloadable() throws {
+    func info(format: UInt16, type: UInt16, name: String) -> Data {
+        var bytes = PTP.le(UInt32(65537)) + PTP.le(format) + PTP.le(UInt16(0))
+        bytes += PTP.le(UInt32(42)) + PTP.le(UInt16(0))
+        bytes += Data(repeating: 0, count: 12)
+        bytes += PTP.le(UInt32(0)) + PTP.le(UInt32(0)) + PTP.le(UInt32(0)) + PTP.le(UInt32(0))
+        bytes += PTP.le(type) + PTP.le(UInt32(0)) + PTP.le(UInt32(0))
+        bytes += PTP.string(name) + PTP.string("20261226T191000")
+        return bytes
+    }
+    let byFormat = try PTPPhoto(id: 1, storage: 65537, bytes: info(format: 0x3001, type: 0, name: "100NZ50.JPG"))
+    let byType = try PTPPhoto(id: 2, storage: 65537, bytes: info(format: 0x0000, type: 1, name: "DCIM"))
+    let photo = try PTPPhoto(id: 3, storage: 65537, bytes: info(format: 0x3000, type: 0, name: "DSC_0001.NEF"))
+    #expect(byFormat.isAssociation && !byFormat.eligible && byFormat.format.isEmpty)
+    #expect(byType.isAssociation && !byType.eligible)
+    #expect(!photo.isAssociation && photo.eligible && photo.format == "NEF")
 }

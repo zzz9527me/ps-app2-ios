@@ -4,25 +4,29 @@ import Network
 import os
 import PhotoDomain
 import ImageCore
-import CoreBluetooth
 
-/// Standard PTP/IP over the Wi-Fi interface only. Only the endpoint the photographer
-/// supplied is contacted. No network discovery, vendor pairing or card writes.
+/// PTP/IP over the Wi-Fi interface only. Only the endpoint the photographer
+/// supplied is contacted. No vendor pairing or card writes.
 final class WiFiPipe: CameraPipe {
     private let link: NWConnection
     private let queue = DispatchQueue(label: "photo.wifi")
     init(address: String) {
-        let parameters = NWParameters.tcp
+        let tcp = NWProtocolTCP.Options()
+        tcp.noDelay = true
+        tcp.connectionTimeout = 10
+        let parameters = NWParameters(tls: nil, tcp: tcp)
         parameters.requiredInterfaceType = .wifi
         link = NWConnection(host: NWEndpoint.Host(address), port: 15740, using: parameters)
     }
 
     private let started = OSAllocatedUnfairLock(initialState: false)
-    private func startIfNeeded() {
+    /// Returns true only for the write that brought this TCP connection up.
+    private func startIfNeeded() -> Bool {
         started.withLock { active in
-            guard !active else { return }
+            guard !active else { return false }
             active = true
             link.start(queue: queue)
+            return true
         }
     }
     func cancel() { link.cancel() }
@@ -32,9 +36,14 @@ final class WiFiPipe: CameraPipe {
         return timer
     }
     func write(_ data: Data) async throws {
-        startIfNeeded()
         let timeout = deadline()
         defer { timeout.cancel() }
+        if startIfNeeded() {
+            // EXPEED bodies can drop a new PTP/IP peer that talks immediately
+            // after accepting TCP. Start connecting first, then let the link settle.
+            do { try await Task.sleep(for: .milliseconds(350)) }
+            catch { throw CameraError("连接已取消。") }
+        }
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             link.send(content: data, completion: .contentProcessed { error in
                 if error != nil { continuation.resume(throwing: CameraError("无法连接。请确认 iPhone 已加入机身热点，并允许本地网络访问。")) }
@@ -48,61 +57,28 @@ final class WiFiPipe: CameraPipe {
         guard count > 0 else { return Data() }
         let timeout = idle ? nil : deadline()
         defer { timeout?.cancel() }
-        return try await withCheckedThrowingContinuation { continuation in
-            link.receive(minimumIncompleteLength: count, maximumLength: count) { data, _, _, error in
-                guard error == nil, let data, data.count == count else {
-                    continuation.resume(throwing: CameraError("连接中断或超时。请唤醒相机，并确认机身允许 PTP/IP 访问。"))
-                    return
+        var result = Data()
+        result.reserveCapacity(count)
+        while result.count < count {
+            let remaining = count - result.count
+            let part: Data = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Data, Error>) in
+                link.receive(minimumIncompleteLength: 1, maximumLength: remaining) { data, _, complete, error in
+                    if let data, !data.isEmpty {
+                        continuation.resume(returning: data)
+                    } else if error != nil || complete {
+                        continuation.resume(throwing: CameraError("连接中断或超时。请唤醒相机，并确认机身允许 PTP/IP 访问。"))
+                    } else {
+                        continuation.resume(returning: Data())
+                    }
                 }
-                continuation.resume(returning: data)
             }
-        }
-    }
-}
-
-@MainActor @Observable final class NearbyCameras: NSObject, @preconcurrency CBCentralManagerDelegate {
-    private var central: CBCentralManager?
-    private var timeout: Task<Void, Never>?
-    var names = [UUID:String]()
-    var message = ""
-    var searching = false
-    func search() {
-        stop()
-        names.removeAll()
-        searching = true
-        message = "正在检查蓝牙…"
-        if let central { centralManagerDidUpdateState(central) }
-        else { central = CBCentralManager(delegate: self, queue: .main) }
-    }
-    func stop() {
-        searching = false
-        timeout?.cancel()
-        if central?.state == .poweredOn { central?.stopScan() }
-        message = names.isEmpty ? "未发现广播。也可以直接加入相机 Wi-Fi。" : "蓝牙广播仅用于辨认附近机身，不代表已配对。"
-    }
-    func centralManagerDidUpdateState(_ central: CBCentralManager) {
-        guard searching else { return }
-        switch central.state {
-        case .poweredOn:
-            message = "正在搜索附近的尼康相机…"
-            central.scanForPeripherals(withServices: nil)
-            timeout?.cancel()
-            timeout = Task { [weak self] in
-                try? await Task.sleep(for: .seconds(12))
-                if !Task.isCancelled { self?.stop() }
+            if part.isEmpty {
+                guard !Task.isCancelled else { throw CameraError("连接已取消。") }
+                continue
             }
-        case .unknown, .resetting: break
-        case .unauthorized: stop(); message = "蓝牙权限未开启，可在系统设置中允许。"
-        case .poweredOff: stop(); message = "请先打开蓝牙。"
-        default: stop(); message = "此设备无法使用蓝牙搜索。"
+            result.append(part)
         }
-    }
-    func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral,
-                        advertisementData: [String:Any], rssi RSSI: NSNumber) {
-        guard searching, let name = advertisementData[CBAdvertisementDataLocalNameKey] as? String ?? peripheral.name,
-              name.localizedCaseInsensitiveContains("nikon") || name.uppercased().replacingOccurrences(of: " ", with: "").hasPrefix("Z50")
-        else { return }
-        names[peripheral.identifier] = name
+        return result
     }
 }
 #endif

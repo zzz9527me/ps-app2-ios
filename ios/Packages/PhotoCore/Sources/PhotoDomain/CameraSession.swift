@@ -30,8 +30,11 @@ public actor CameraSession {
     private var transaction: UInt32 = 0
     private var storage: UInt32 = 0
     private var handles = [UInt32]()
+    private var discovered = [UInt32:PTPPhoto]()
+    private var visited = Set<UInt32>()
     private var loaded = [UInt32:PTPPhoto]()
     private var cursor = 0
+    private var canReadPartially = false
 
     public init(command: any CameraPipe, events: any CameraPipe) {
         self.command = command
@@ -56,9 +59,11 @@ public actor CameraSession {
             try await events.write(PTP.packet(3, Data(ack.prefix(4))))
             let (kind, size) = try await events.header()
             guard kind == 4, size == 0 else { throw CameraError() }
-            let device = try PTPDevice(await execute(.device))
-            try await execute(.open, [1], limit: 0)
+            try await execute(.open, [1], limit: 0,
+                              acceptedResponses: [PTP.responseOK, PTP.responseSessionAlreadyOpen])
             connected = true
+            let device = try PTPDevice(await execute(.device))
+            canReadPartially = device.supportsPartial
             return device
         } catch { cancel(); throw error }
     }
@@ -94,10 +99,34 @@ public actor CameraSession {
             throw CameraError("请确认已插入一张可读取的存储卡。")
         }
         storage = card
-        handles = try PTP.handles(await execute(.list, [card,0,0], limit: 1_000_004)).reversed()
         cursor = 0
+        discovered.removeAll()
+        visited.removeAll()
         loaded.removeAll()
+        _ = try await discover(parent: PTP.rootParent, storage: card, depth: 0)
+        handles = discovered.values.sorted { ($0.date,$0.id) > ($1.date,$1.id) }.map(\.id)
         return handles.count
+    }
+
+    /// Z50II may expose only a DCIM association at the storage root. Follow every
+    /// association with a strict depth bound and reject repeated or implausible trees.
+    private func discover(parent: UInt32, storage: UInt32, depth: Int) async throws -> [UInt32] {
+        guard depth <= 16 else { throw CameraError("相机目录层级异常，已停止读取。") }
+        let children = try PTP.handles(await execute(.list, [storage, 0, parent], limit: 1_000_004))
+        var found = [UInt32]()
+        for id in children {
+            guard visited.insert(id).inserted else { continue }
+            guard visited.count <= 250_000 else { throw CameraError("相机目录项目过多，已停止读取。") }
+            let item = try PTPPhoto(id: id, storage: storage,
+                                    bytes: await execute(.info, [id], limit: 8192))
+            if item.isAssociation {
+                found.append(contentsOf: try await discover(parent: id, storage: storage, depth: depth + 1))
+            } else if item.eligible {
+                discovered[id] = item
+                found.append(id)
+            }
+        }
+        return found
     }
 
     public func next() async throws -> [PTPPhoto] {
@@ -105,7 +134,7 @@ public actor CameraSession {
         defer { busy = false }
         var page = [PTPPhoto]()
         for handle in handles.dropFirst(cursor).prefix(24) {
-            let item = try await info(handle)
+            guard let item = discovered[handle] else { throw CameraError("照片目录已变化，请重新连接。") }
             loaded[handle] = item
             page.append(item)
             cursor += 1
@@ -132,7 +161,29 @@ public actor CameraSession {
         defer { if !success { try? FileManager.default.removeItem(at: url) } }
         let handle = try FileHandle(forWritingTo: url)
         defer { try? handle.close() }
-        try await execute(.object, [item.id], limit: item.size, output: handle, progress: progress)
+        var offset = 0
+        if canReadPartially {
+            do {
+                while offset < item.size {
+                    try Task.checkCancellation()
+                    let count = min(CameraPolicy.transferChunkSize, item.size - offset)
+                    let bytes = try await execute(.partial, [item.id, UInt32(offset), UInt32(count)],
+                                                   limit: count, expected: count)
+                    guard bytes.count == count else { throw CameraError("相机返回的分块长度不正确。") }
+                    try handle.write(contentsOf: bytes)
+                    offset += count
+                    progress(offset)
+                }
+            } catch let error as CameraError where offset == 0 &&
+                        (error.responseCode == 0x2005 || error.responseCode == 0x201D) {
+                // Some bodies advertise only part of their read surface. A full
+                // streaming transaction is safe here because no bytes were written.
+                canReadPartially = false
+            }
+        }
+        if offset == 0 {
+            try await execute(.object, [item.id], limit: item.size, output: handle, progress: progress)
+        }
         try handle.synchronize()
         guard try handle.offset() == UInt64(item.size), try await info(item.id) == item, connected else {
             throw CameraError("文件传输期间原片已变化，已丢弃临时副本。")
@@ -142,11 +193,14 @@ public actor CameraSession {
     }
     @discardableResult
     private func execute(_ op: PTPOperation, _ params: [UInt32] = [], limit: Int = 262_144,
+                         expected: Int? = nil, acceptedResponses: Set<UInt16> = [PTP.responseOK],
                          output: FileHandle? = nil, progress: @Sendable (Int) -> Void = { _ in }) async throws -> Data {
         try Task.checkCancellation()
-        if connected { transaction += 1 }
+        transaction = transaction == .max ? 1 : transaction + 1
         try await command.write(PTP.request(op, transaction: transaction, parameters: params))
-        var transfer = PTPTransfer(transaction: transaction, limit: limit, expected: output == nil ? nil : limit)
+        var transfer = PTPTransfer(transaction: transaction, limit: limit,
+                                   expected: output == nil ? expected : limit,
+                                   acceptedResponses: acceptedResponses)
         var data = Data()
         var total = 0
         while !transfer.complete {

@@ -1,6 +1,8 @@
 import Foundation
 
 public enum CameraPolicy {
+    public static let defaultHost = "192.168.1.1"
+    public static let transferChunkSize = 4 * 1_024 * 1_024
     public static func local(_ host: String) -> Bool {
         let parts = host.split(separator: ".", omittingEmptySubsequences: false)
         let octets = parts.compactMap { UInt8($0) }
@@ -18,7 +20,11 @@ public enum CameraPolicy {
 
 public struct CameraError: LocalizedError, Sendable {
     public let errorDescription: String?
-    public init(_ message: String = "相机返回的数据不完整或格式错误，请重新连接。") { errorDescription = message }
+    public let responseCode: UInt16?
+    public init(_ message: String = "相机返回的数据不完整或格式错误，请重新连接。", responseCode: UInt16? = nil) {
+        errorDescription = message
+        self.responseCode = responseCode
+    }
 }
 
 public enum CameraResponse: LocalizedError, Sendable {
@@ -29,6 +35,7 @@ public enum CameraResponse: LocalizedError, Sendable {
 public enum PTPOperation: UInt16, Sendable, CaseIterable {
     case device = 0x1001, open, close, storage
     case list = 0x1007, info, object, thumbnail
+    case partial = 0x101B
 }
 
 public struct PTPReader {
@@ -62,6 +69,9 @@ public struct PTPReader {
 }
 
 public enum PTP {
+    public static let responseOK: UInt16 = 0x2001
+    public static let responseSessionAlreadyOpen: UInt16 = 0x201E
+    public static let rootParent: UInt32 = 0xFFFFFFFF
     public static func le<T: FixedWidthInteger>(_ number: T) -> Data {
         withUnsafeBytes(of: number.littleEndian) { Data($0) }
     }
@@ -98,6 +108,7 @@ public enum PTP {
 public struct PTPDevice: Sendable, Equatable {
     public let model, firmware: String
     public let thumbnails: Bool
+    public let supportsPartial: Bool
     private let serial: String
     public var suffix: String { String(serial.suffix(4)) }
     public init(_ data: Data) throws {
@@ -121,6 +132,7 @@ public struct PTPDevice: Sendable, Equatable {
             throw CameraError("相机没有公布完整的原片读取能力。")
         }
         thumbnails = ops.contains(PTPOperation.thumbnail.rawValue)
+        supportsPartial = ops.contains(PTPOperation.partial.rawValue)
     }
 }
 
@@ -129,6 +141,7 @@ public struct PTPPhoto: Identifiable, Sendable, Equatable {
     public let size: Int
     public let name, date, format: String
     public let width, height: UInt32
+    public let isAssociation: Bool
     private let metadata: Data
     public init(id: UInt32, storage: UInt32, bytes: Data) throws {
         self.id = id
@@ -145,7 +158,7 @@ public struct PTPPhoto: Identifiable, Sendable, Equatable {
         height = try r.take(UInt32.self)
         _ = try r.take(UInt32.self)
         _ = try r.take(UInt32.self)
-        _ = try r.take(UInt16.self)
+        let associationType = try r.take(UInt16.self)
         _ = try r.take(UInt32.self)
         _ = try r.take(UInt32.self)
         name = try r.string()
@@ -153,15 +166,19 @@ public struct PTPPhoto: Identifiable, Sendable, Equatable {
         guard !name.contains("/"), !name.contains("\\"), !name.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else {
             throw CameraError("相机文件名无效。")
         }
-        switch (name as NSString).pathExtension.lowercased() {
-        case "jpeg", "jpg": format = "JPEG"
-        case "heic", "heif", "hif": format = "HEIF"
-        case "nef": format = "NEF"
-        default: format = ""
+        isAssociation = code == 0x3001 || associationType != 0
+        if isAssociation {
+            format = ""
+        } else {
+            switch (name as NSString).pathExtension.lowercased() {
+            case "jpeg", "jpg": format = "JPEG"
+            case "heic", "heif", "hif": format = "HEIF"
+            case "nef": format = "NEF"
+            default: format = ""
+            }
         }
-        if code == 0x3001 && !format.isEmpty { throw CameraError() }
     }
-    public var eligible: Bool { !format.isEmpty && (1...160_000_000).contains(size) }
+    public var eligible: Bool { !isAssociation && !format.isEmpty && (1...160_000_000).contains(size) }
 }
 
 /// A transaction succeeds only after StartData, the exact payload, EndData and an OK response.
@@ -169,14 +186,17 @@ public struct PTPTransfer: Sendable {
     let transaction: UInt32
     let limit: Int
     let expected: Int?
+    let acceptedResponses: Set<UInt16>
     private var announced: Int?
     private var received = 0
     private var ended = false
     public private(set) var complete = false
-    public init(transaction: UInt32, limit: Int, expected: Int? = nil) {
+    public init(transaction: UInt32, limit: Int, expected: Int? = nil,
+                acceptedResponses: Set<UInt16> = [PTP.responseOK]) {
         self.transaction = transaction
         self.limit = limit
         self.expected = expected
+        self.acceptedResponses = acceptedResponses
     }
     public mutating func accept(type: UInt32, prefix: Data, payload: Int) throws {
         guard !complete, payload >= 0 else { throw CameraError() }
@@ -197,9 +217,16 @@ public struct PTPTransfer: Sendable {
         case 7:
             guard payload == 0, r.remaining <= 20, r.remaining.isMultiple(of: 4) else { throw CameraError() }
             if response == 0x2010 { throw CameraResponse.unavailablePreview }
-            guard response == 0x2001 else {
-                throw CameraError(response == 0x2019 ? "相机正忙，请稍后重试。" :
-                    String(format: "相机拒绝请求（0x%04X），请检查机身提示。", response))
+            guard acceptedResponses.contains(response) else {
+                let message: String
+                switch response {
+                case 0x2005: message = "相机不支持此读取操作。"
+                case 0x200F: message = "相机拒绝了读取权限，请重新连接后再试。"
+                case 0x2019: message = "相机正忙，请稍后重试。"
+                case 0x201D: message = "相机不接受此读取范围，请重新连接后再试。"
+                default: message = String(format: "相机拒绝请求（0x%04X），请检查机身提示。", response)
+                }
+                throw CameraError(message, responseCode: response)
             }
             guard limit == 0 ? announced == nil : ended else { throw CameraError() }
             complete = true

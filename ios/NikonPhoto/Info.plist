@@ -2,8 +2,6 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>NSBluetoothAlwaysUsageDescription</key>
-    <string>仅在你主动搜索时，发现附近尼康相机的蓝牙广播。</string>
     <key>NSLocalNetworkUsageDescription</key>
     <string>用于通过相机 Wi-Fi 浏览存储卡，并将选中的照片导入此应用。</string>
     <key>NSPhotoLibraryAddUsageDescription</key>

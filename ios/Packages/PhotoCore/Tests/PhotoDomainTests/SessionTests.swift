@@ -41,10 +41,13 @@ private func camera(_ model: String) -> Data {
     let pixels = Data([1,2,3,4,5])
     let ack = PTP.packet(2, PTP.le(UInt32(51)) + Data(repeating: 0, count: 22))
     for changed in [false,true] {
-        var input = ack + reply(0, camera("NIKON Z50II")) + reply(0)
-        input += reply(1, card) + reply(2, Data([1,0,0,0, 9,0,0,0])) + reply(3, info)
-        input += reply(4, card) + reply(5, info) + reply(6, pixels)
-        input += reply(7, changed ? info + Data([1]) : info)
+        // Transactions: OpenSession, GetDeviceInfo, GetStorageIDs,
+        // GetObjectHandles, GetObjectInfo, then two verification reads before
+        // GetPartialObject and one verification read after the transfer.
+        var input = ack + reply(1) + reply(2, camera("NIKON Z50II")) + reply(3, card)
+        input += reply(4, Data([1,0,0,0, 9,0,0,0])) + reply(5, info)
+        input += reply(6, card) + reply(7, info) + reply(8, pixels)
+        input += reply(9, changed ? info + Data([1]) : info)
         let pipe = Replay(input)
         let event = Replay(PTP.packet(4) + PTP.packet(13) + PTP.packet(8,Data([5,64,0,0,0,0,1,0,1,0])))
         let session = CameraSession(command: pipe, events: event)

@@ -175,8 +175,7 @@ struct CameraView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
     @State private var browser = CameraBrowser()
-    @State private var nearby = NearbyCameras()
-    @State private var address = ""
+    @AppStorage("camera.lastHost") private var address = CameraPolicy.defaultHost
     @State private var confirm = false
     @State private var album = false
     @State private var preview: PTPPhoto?
@@ -213,7 +212,7 @@ struct CameraView: View {
                 Text(album ? "新片将另存系统相册，原片可能含位置。请保持在前台，不要更换存储卡。" : "仅保存到 App。请保持在前台，不要更换存储卡。")
             }
             .onChange(of: phase, phaseChanged)
-            .onDisappear { nearby.stop(); browser.disconnect() }
+            .onDisappear { browser.disconnect() }
         }.interactiveDismissDisabled(browser.busy)
     }
     private var content: some View {
@@ -254,7 +253,6 @@ struct CameraView: View {
 
     private func phaseChanged(_ previous: ScenePhase, _ current: ScenePhase) {
         guard current == .background else { return }
-        nearby.stop()
         if browser.session != nil {
             confirm = false
             browser.disconnect("已暂停。请重新连接并选择未完成的照片。")
@@ -263,30 +261,30 @@ struct CameraView: View {
 
     private var setup: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Label("只读验证  ·  PTP/IP", systemImage: "camera.fill").foregroundStyle(Color.gold).font(.headline)
-            Text("在机身选择“网络 → 连接至智能设备 → Wi-Fi 连接（AP mode）”，再到 iPhone 设置中加入相机显示的网络。")
-            Text("从 Wi-Fi 详情查看“路由器”，核对它是自己的相机后输入该地址。若没有地址，请查看机身网络信息。")
-            TextField("相机 IPv4 地址", text: $address)
+            Label("Z50II Wi-Fi 传图  ·  只读 PTP/IP", systemImage: "camera.fill").foregroundStyle(Color.gold).font(.headline)
+            Text("1. 在相机打开“网络菜单 → 连接到电脑”，选择或创建“直接连接到计算机”的配置并启动连接。")
+            Text("2. 在 iPhone 的“设置 → Wi-Fi”加入相机屏幕显示的网络。提示无互联网时选择保持连接。")
+            Text("3. 若 SnapBridge 或 NX MobileAir 正在占用相机，先退出它的连接，再回到这里。")
+            Text("相机热点直连通常使用 192.168.1.1；相机加入路由器时，请填写机身显示的局域网地址。")
+            TextField("相机局域网地址（通常为 192.168.1.1）", text: $address)
                 .keyboardType(.numbersAndPunctuation).textInputAutocapitalization(.never).autocorrectionDisabled()
                 .padding(16).background(Color.panel, in: RoundedRectangle(cornerRadius: 14)).accessibilityIdentifier("camera.host")
-            Button("连接并核对机身") { nearby.stop(); browser.connect(address) }
-                .buttonStyle(Primary()).disabled(!CameraPolicy.local(address) || browser.busy).accessibilityIdentifier("camera.connect")
-            Text("只访问你指定的局域网地址。机身若要求专用配对，请改用 SnapBridge 或读卡器。")
-                .font(.footnote).foregroundStyle(.secondary)
-            Divider()
-            Button(nearby.searching ? "停止搜索" : "通过蓝牙辨认附近相机") {
-                if nearby.searching { nearby.stop() } else { nearby.search() }
-            }.disabled(browser.busy)
-            ForEach(nearby.names.keys.sorted(by: { $0.uuidString < $1.uuidString }), id: \.self) { key in
-                LabeledContent(nearby.names[key] ?? "Nikon", value: String(key.uuidString.suffix(4)))
+            Button("连接 Z50II") {
+                let host = address.trimmingCharacters(in: .whitespacesAndNewlines)
+                address = host
+                browser.connect(host)
             }
-            if !nearby.message.isEmpty { Text(nearby.message).font(.footnote).foregroundStyle(.secondary) }
+            .buttonStyle(Primary())
+            .disabled(!CameraPolicy.local(address.trimmingCharacters(in: .whitespacesAndNewlines)) || browser.busy)
+            .accessibilityIdentifier("camera.connect")
+            Text("只访问这个局域网地址，不扫描蓝牙，也不写入存储卡。")
+                .font(.footnote).foregroundStyle(.secondary)
         }.font(.subheadline).lineSpacing(4)
     }
 
     @ViewBuilder private func connected(_ device: PTPDevice) -> some View {
         Label(device.model, systemImage: "camera.fill").font(.title3.bold()).foregroundStyle(Color.gold)
-        Text("固件 \(device.firmware)   ·   序列号尾号 \(device.suffix)").font(.subheadline)
+        Text("固件 \(device.firmware)   ·   序列号尾号 \(device.suffix)   ·   \(device.supportsPartial ? "分块读取" : "整文件读取")").font(.subheadline)
         if let count = browser.available {
             Text("已读取 \(browser.loaded) / \(count) 项   ·   可选 \(browser.photos.count) 张").font(.footnote)
             Picker("格式", selection: $filter) {
@@ -304,7 +302,7 @@ struct CameraView: View {
             if count == 0 { Text("存储卡为空") }
             else if browser.loaded < count { Button("读取下一页") { browser.loadPage() }.disabled(browser.busy) }
             Toggle("新片同时保存到系统相册", isOn: $album).disabled(browser.busy)
-            Text("仅列出可识别且不超过 160 MB 的原片。长按可查看已取得的机身缩略图。NEF 显影仍需核对。")
+            Text("仅列出可识别且不超过 160 MB 的原片。长按可查看机身缩略图。传输支持分块读取；HEIF 与 NEF 的无线兼容性仍需按固件核对。")
                 .font(.footnote).foregroundStyle(.secondary)
         } else {
             Button("确认机身，读取存储卡") { browser.loadPage() }.buttonStyle(Primary()).disabled(browser.busy)
