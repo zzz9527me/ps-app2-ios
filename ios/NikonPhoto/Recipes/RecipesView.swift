@@ -62,7 +62,7 @@ struct RecipesView: View {
         .background(Color.night.ignoresSafeArea())
         .sheet(isPresented: $cloud) { CloudView() }
         #if DEBUG && targetEnvironment(simulator)
-        .onAppear { if ProcessInfo.processInfo.arguments.contains("show-cloud") { cloud = true } }
+        .onAppear { if ProcessInfo.processInfo.arguments.contains("show-cloud") || ProcessInfo.processInfo.arguments.contains("show-recipe-detail") { cloud = true } }
         #endif
         .sheet(item: $draft) { note in RecipeEditor(note: note) }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { response in

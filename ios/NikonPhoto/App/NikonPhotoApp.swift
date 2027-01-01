@@ -26,7 +26,7 @@ import ImageCore
             #if DEBUG && targetEnvironment(simulator)
             let args = ProcessInfo.processInfo.arguments
             if args.contains("show-camera") || args.contains("show-import") || args.contains("show-review") { tab = 1 }
-            if args.contains("show-cloud") || args.contains("show-recipes") { tab = 2 }
+            if args.contains("show-cloud") || args.contains("show-recipes") || args.contains("show-recipe-detail") { tab = 2 }
             // Publishing the vault removes the loading view and cancels its task.
             // Prepare the test library before starting that transition.
             if args.contains("show-batch") || args.contains("show-exports") || args.contains("show-projects"),

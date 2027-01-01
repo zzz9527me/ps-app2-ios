@@ -26,7 +26,10 @@ struct RecipeDetailView: View {
                 syncCard
                 Text("效果预览使用内置样片，并按机身写入的 256 点影调曲线逐通道映射，和上游桌面预览方法一致。锐化、中等锐化、清晰度与饱和度在相机内继续处理，因此预览主要反映影调变化，最终成片以相机 JPEG 为准。")
                     .font(.footnote).foregroundStyle(.secondary).lineSpacing(3)
-            }.page().padding(.top, 10)
+            }
+            .frame(maxWidth: 680, alignment: .leading)
+            .frame(maxWidth: .infinity)
+            .page().padding(.top, 10)
         }
         .background(Color.night.ignoresSafeArea())
         .navigationTitle(recipe.name).navigationBarTitleDisplayMode(.inline)
@@ -50,23 +53,30 @@ struct RecipeDetailView: View {
                 Text("原图").tag(true)
                 Text("方案效果").tag(false)
             }.pickerStyle(.segmented).accessibilityIdentifier("recipe.detail.compare")
-            ZStack(alignment: .bottomLeading) {
-                Group {
-                    if showOriginal, let original {
-                        Image(decorative: original, scale: 1).resizable().scaledToFill()
-                    } else if let rendered {
-                        Image(decorative: rendered, scale: 1).resizable().scaledToFill()
-                    } else {
-                        LinearGradient(colors: [Color(hex: "263548"), Color(hex: "695175"), Color(hex: "E38F6E")],
-                                       startPoint: .topLeading, endPoint: .bottomTrailing)
-                            .overlay(ProgressView().tint(.white))
+            GeometryReader { proxy in
+                ZStack(alignment: .bottomLeading) {
+                    Group {
+                        if showOriginal, let original {
+                            Image(decorative: original, scale: 1).resizable().scaledToFill()
+                        } else if let rendered {
+                            Image(decorative: rendered, scale: 1).resizable().scaledToFill()
+                        } else {
+                            LinearGradient(colors: [Color(hex: "263548"), Color(hex: "695175"), Color(hex: "E38F6E")],
+                                           startPoint: .topLeading, endPoint: .bottomTrailing)
+                                .overlay(ProgressView().tint(.white))
+                        }
                     }
+                    .frame(width: proxy.size.width, height: proxy.size.height).clipped()
+                    Text(showOriginal ? "原图" : "套用 · \(recipe.name)")
+                        .font(.caption.bold()).foregroundStyle(.black).lineLimit(1)
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .background(.white.opacity(0.88), in: Capsule())
+                        .padding(12)
                 }
-                .frame(maxWidth: .infinity).aspectRatio(4 / 3, contentMode: .fit).clipped()
-                Text(showOriginal ? "原图" : "套用 · \(recipe.name)")
-                    .font(.caption.bold()).foregroundStyle(.black).padding(.horizontal, 10).padding(.vertical, 6)
-                    .background(.white.opacity(0.88), in: Capsule()).padding(12)
+                .frame(width: proxy.size.width, height: proxy.size.height)
             }
+            .aspectRatio(4 / 3, contentMode: .fit)
+            .frame(maxWidth: .infinity)
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 22).stroke(Color.white.opacity(0.08)))
             .accessibilityIdentifier("recipe.detail.preview")
@@ -75,11 +85,15 @@ struct RecipeDetailView: View {
 
     private var introduction: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(recipe.cat).font(.caption.bold()).foregroundStyle(Color.gold)
-                Spacer()
-                if let name = spec?.name {
-                    Text("机身名 \(name)").font(.caption.monospaced()).foregroundStyle(.secondary)
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    Text(recipe.cat).font(.caption.bold()).foregroundStyle(Color.gold)
+                    Spacer(minLength: 12)
+                    if let name = spec?.name { Text("机身名 \(name)").font(.caption.monospaced()).foregroundStyle(.secondary) }
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(recipe.cat).font(.caption.bold()).foregroundStyle(Color.gold)
+                    if let name = spec?.name { Text("机身名 \(name)").font(.caption.monospaced()).foregroundStyle(.secondary) }
                 }
             }
             Text(recipe.name).font(.title.bold())
@@ -89,8 +103,11 @@ struct RecipeDetailView: View {
 
     private func parameters(_ spec: PictureControlSpec) -> some View {
         VStack(alignment: .leading, spacing: 15) {
-            HStack { Text("实际写入参数").font(.title3.bold()); Spacer(); Text("解码自 614 字节载荷").font(.caption).foregroundStyle(.secondary) }
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+            ViewThatFits(in: .horizontal) {
+                HStack { Text("实际写入参数").font(.title3.bold()); Spacer(minLength: 8); Text("解码自 614 字节载荷").font(.caption).foregroundStyle(.secondary) }
+                VStack(alignment: .leading, spacing: 3) { Text("实际写入参数").font(.title3.bold()); Text("解码自 614 字节载荷").font(.caption).foregroundStyle(.secondary) }
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 138), spacing: 10, alignment: .top)], spacing: 10) {
                 parameter("锐化", signed(spec.sharpening))
                 parameter("中等锐化", signed(spec.midRangeSharpening))
                 parameter("清晰度", signed(spec.clarity))
@@ -105,15 +122,18 @@ struct RecipeDetailView: View {
             }
             if !spec.toneCurve.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
-                    HStack { Text("影调曲线").font(.headline); Spacer(); Text("256 点 LUT · 输入 → 输出").font(.caption).foregroundStyle(.secondary) }
-                    ToneCurveChart(values: spec.toneCurve).frame(height: 174)
-                    HStack(spacing: 0) {
+                    ViewThatFits(in: .horizontal) {
+                        HStack { Text("影调曲线").font(.headline); Spacer(minLength: 8); Text("256 点 LUT · 输入 → 输出").font(.caption).foregroundStyle(.secondary) }
+                        VStack(alignment: .leading, spacing: 3) { Text("影调曲线").font(.headline); Text("256 点 LUT · 输入 → 输出").font(.caption).foregroundStyle(.secondary) }
+                    }
+                    ToneCurveChart(values: spec.toneCurve).frame(height: 174).clipped()
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 5), spacing: 4) {
                         ForEach([0, 64, 128, 192, 255], id: \.self) { input in
                             VStack(spacing: 2) {
                                 Text("\(input)").font(.caption2).foregroundStyle(.secondary)
                                 Image(systemName: "arrow.down").font(.system(size: 8)).foregroundStyle(.secondary)
                                 Text("\(spec.output(for: input))").font(.caption.monospacedDigit().bold()).foregroundStyle(Color.gold)
-                            }.frame(maxWidth: .infinity)
+                            }.frame(maxWidth: .infinity).minimumScaleFactor(0.75)
                         }
                     }
                     Text("横轴为输入亮度，纵轴为曲线输出；数值为 0–255 的 8 位显示尺度。对比度与亮度由自定义曲线接管，机身参数区中的这两项不参与成像。")
@@ -153,7 +173,11 @@ struct RecipeDetailView: View {
                     .font(.footnote).foregroundStyle(.secondary).lineSpacing(3)
             }
             Button { syncing = true } label: {
-                Label(camera.device == nil ? "连接相机并同步此方案" : "选择槽位并同步此方案", systemImage: "square.and.arrow.down.on.square")
+                HStack(spacing: 8) {
+                    Image(systemName: "square.and.arrow.down.on.square")
+                    Text(camera.device == nil ? "连接相机并同步此方案" : "选择槽位并同步此方案")
+                        .lineLimit(2).minimumScaleFactor(0.78).multilineTextAlignment(.center)
+                }
             }.buttonStyle(Primary()).accessibilityIdentifier("recipe.detail.sync")
         }.padding(18).background(Color.panel, in: RoundedRectangle(cornerRadius: 22))
     }

@@ -17,6 +17,7 @@ struct CloudView: View {
     @State private var query = ""
     @State private var page = 0
     @State private var category = "全部"
+    @State private var debugDetail = false
     private let presets = TonalRecipeCollection.bundled.presets
     private var website: URL { international ? ControlFile.global : ControlFile.china }
     private var controls: [SavedControl] {
@@ -37,6 +38,9 @@ struct CloudView: View {
             .navigationTitle("色彩方案与相机同步").navigationBarTitleDisplayMode(.inline)
             .background(Color.night.ignoresSafeArea())
             .navigationDestination(for: TonalRecipe.self) { RecipeDetailView(recipe: $0) }
+            .navigationDestination(isPresented: $debugDetail) {
+                if let recipe = presets.first(where: { $0.id == "soft-portrait" }) { RecipeDetailView(recipe: recipe) }
+            }
             .toolbar { Button("完成") { dismiss() }.disabled(working != nil) }
             .fileImporter(isPresented: $files, allowedContentTypes: [.data]) { result in
                 guard let url = selected(result) else { return }
@@ -62,6 +66,9 @@ struct CloudView: View {
                 Button("记录手动核对") { run { store in try await store.markChecked(file); return nil } }
                 Button("取消", role: .cancel) {}
             } message: { file in Text("请在机身上确认已载入「\(file.title)」。这里只记录你的核对时间，App 无法读取机身清单。") }
+            #if DEBUG && targetEnvironment(simulator)
+            .onAppear { if ProcessInfo.processInfo.arguments.contains("show-recipe-detail") { debugDetail = true } }
+            #endif
         }
         .interactiveDismissDisabled(working != nil)
     }
