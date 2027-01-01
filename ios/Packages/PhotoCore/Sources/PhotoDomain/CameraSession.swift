@@ -25,6 +25,8 @@ private extension CameraPipe {
 /// One connection per sheet. Never reuse a failed connection or retain objects across reconnects.
 public actor CameraSession {
     let command, events: any CameraPipe
+    private let eventSettle: Duration
+    private let keepAliveInterval: Duration
     private var busy = false
     private var connected = false
     private var transaction: UInt32 = 0
@@ -36,9 +38,12 @@ public actor CameraSession {
     private var cursor = 0
     private var canReadPartially = false
 
-    public init(command: any CameraPipe, events: any CameraPipe) {
+    public init(command: any CameraPipe, events: any CameraPipe,
+                eventSettle: Duration = .milliseconds(650), keepAliveInterval: Duration = .seconds(20)) {
         self.command = command
         self.events = events
+        self.eventSettle = eventSettle
+        self.keepAliveInterval = keepAliveInterval
     }
     public nonisolated func cancel() { command.cancel(); events.cancel() }
 
@@ -54,33 +59,64 @@ public actor CameraSession {
         do {
             try await command.write(PTP.handshake(id))
             let (type, length) = try await command.header()
+            if type == 5 {
+                var failure = PTPReader(try await command.read(length))
+                let code = (try? failure.take(UInt32.self)) ?? 0
+                let message = code == 1
+                    ? "相机仍在处理上一条连接。请让相机停留在 Wi‑Fi 连接画面，等待约 10 秒后再试，期间不要连续点击。"
+                    : String(format: "相机拒绝了连接（InitFail 0x%08X）。请等待约 10 秒，让相机释放上一条连接后重试。", code)
+                throw CameraError(message)
+            }
             guard type == 2, (26...2048).contains(length) else { throw CameraError("机身未接受标准 PTP/IP 连接，请检查连接模式和机身提示。") }
             let ack = try await command.read(length)
+            // Smart-device AP firmware resets an event socket that is opened too soon.
+            try await Task.sleep(for: eventSettle)
             try await events.write(PTP.packet(3, Data(ack.prefix(4))))
             let (kind, size) = try await events.header()
-            guard kind == 4, size == 0 else { throw CameraError() }
-            try await execute(.open, [1], limit: 0,
+            guard kind == 4, size == 0 else {
+                throw CameraError("相机没有接受事件通道。请保持在 Wi‑Fi 连接画面，等待约 10 秒后重试。")
+            }
+            // The event channel must be primed immediately after its acknowledgement.
+            try await events.write(PTP.packet(PTP.ping))
+            let sessionID = UInt32.random(in: 1...0x7FFF_FFFF)
+            try await execute(.open, [sessionID], limit: 0,
                               acceptedResponses: [PTP.responseOK, PTP.responseSessionAlreadyOpen])
             connected = true
             let device = try PTPDevice(await execute(.device))
             canReadPartially = device.supportsPartial
             return device
-        } catch { cancel(); throw error }
+        } catch {
+            connected = false
+            canReadPartially = false
+            cancel()
+            throw error
+        }
     }
 
     /// Keep the event channel alive while the photographer chooses files.
     /// A card change or a lost event channel invalidates the entire selection.
     public func monitorStorage() async throws {
         guard connected else { throw CameraError() }
-        defer { connected = false; cancel() }
+        let events = self.events
+        let interval = keepAliveInterval
+        let keepAlive = Task {
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: interval) }
+                catch { return }
+                do { try await events.write(PTP.packet(PTP.ping)) }
+                catch { events.cancel(); return }
+            }
+        }
+        defer { keepAlive.cancel(); connected = false; cancel() }
         while !Task.isCancelled {
             var header = PTPReader(try await events.waitForEventHeader())
             let length = try header.take(UInt32.self)
             let type = try header.take(UInt32.self)
-            if type == 13 && length == 8 {
-                try await events.write(PTP.packet(14))
+            if type == PTP.ping && length == 8 {
+                try await events.write(PTP.packet(PTP.pong))
                 continue
             }
+            if (type == 4 || type == PTP.pong) && length == 8 { continue }
             guard type == 8, (14...26).contains(length), (length - 14).isMultiple(of: 4) else { throw CameraError() }
             var body = PTPReader(try await events.read(Int(length)-8))
             switch try body.take(UInt16.self) {

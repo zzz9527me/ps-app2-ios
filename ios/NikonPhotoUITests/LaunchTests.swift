@@ -22,15 +22,20 @@ final class LaunchTests: XCTestCase {
     }
 
     @MainActor
-    func testCameraSuggestsDirectAddressWithoutAutomaticPermissionPrompt() {
+    func testCameraDefaultsToDirectAddressAndAdvancedFieldIsOptional() {
         let app = isolatedApp()
         app.launchArguments = ["show-camera"]
         app.launch()
-        let host = app.textFields["camera.host"]
-        XCTAssertTrue(host.waitForExistence(timeout: 12))
-        XCTAssertEqual(host.value as? String, "192.168.1.1")
         let connect = app.buttons["camera.connect"]
+        XCTAssertTrue(connect.waitForExistence(timeout: 12))
         XCTAssertTrue(connect.isEnabled)
+        XCTAssertFalse(app.textFields["camera.host"].exists)
+        let advanced = app.buttons["camera.advanced"]
+        XCTAssertTrue(advanced.exists)
+        advanced.tap()
+        let host = app.textFields["camera.host"]
+        XCTAssertTrue(host.waitForExistence(timeout: 6))
+        XCTAssertEqual(host.value as? String, "192.168.1.1")
         XCTAssertFalse(XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch.exists)
     }
 

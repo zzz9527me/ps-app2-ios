@@ -72,6 +72,8 @@ public enum PTP {
     public static let responseOK: UInt16 = 0x2001
     public static let responseSessionAlreadyOpen: UInt16 = 0x201E
     public static let rootParent: UInt32 = 0xFFFFFFFF
+    public static let ping: UInt32 = 13
+    public static let pong: UInt32 = 14
     public static func le<T: FixedWidthInteger>(_ number: T) -> Data {
         withUnsafeBytes(of: number.littleEndian) { Data($0) }
     }

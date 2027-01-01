@@ -77,6 +77,8 @@ private final class ScriptedPipe: CameraPipe, @unchecked Sendable {
     private var input = Data()
     private var cancelled = false
     private var operations = [(PTPOperation, UInt32)]()
+    private var loggedInSessions = [UInt32]()
+    private var eventPackets = [UInt32]()
 
     init(_ role: Role, camera: ScriptedCamera) {
         self.role = role
@@ -101,6 +103,8 @@ private final class ScriptedPipe: CameraPipe, @unchecked Sendable {
     }
 
     func recordedOperations() -> [PTPOperation] { lock.withLock { operations.map { $0.0 } } }
+    func openedSessions() -> [UInt32] { lock.withLock { loggedInSessions } }
+    func recordedEventPackets() -> [UInt32] { lock.withLock { eventPackets } }
 
     private func split(_ data: Data) throws -> (UInt32, Data) {
         var reader = PTPReader(data)
@@ -112,8 +116,13 @@ private final class ScriptedPipe: CameraPipe, @unchecked Sendable {
 
     private func eventResponse(_ data: Data) throws -> Data {
         let (type, body) = try split(data)
-        guard type == 3, body.count == 4 else { throw CameraError("invalid event handshake") }
-        return PTP.packet(4)
+        lock.withLock { eventPackets.append(type) }
+        if type == 3 {
+            guard body.count == 4 else { throw CameraError("invalid event handshake") }
+            return PTP.packet(4)
+        }
+        guard type == PTP.ping, body.isEmpty else { throw CameraError("unexpected event packet") }
+        return PTP.packet(PTP.pong)
     }
 
     private func response(_ transaction: UInt32, code: UInt16 = PTP.responseOK,
@@ -164,7 +173,9 @@ private final class ScriptedPipe: CameraPipe, @unchecked Sendable {
         lock.withLock { operations.append((operation, transaction)) }
 
         switch operation {
-        case .open: return response(transaction, code: camera.openResponse)
+        case .open:
+            lock.withLock { loggedInSessions.append(parameters.first ?? 0) }
+            return response(transaction, code: camera.openResponse)
         case .close: return response(transaction)
         case .device: return dataResponse(transaction, payload: camera.deviceInfo)
         case .storage: return dataResponse(transaction, payload: uint32Array([0x00010001]))
@@ -208,21 +219,26 @@ private final class ProgressLog: @unchecked Sendable {
 }
 
 private func connectedSession(_ camera: ScriptedCamera)
-    async throws -> (CameraSession, ScriptedPipe) {
+    async throws -> (CameraSession, ScriptedPipe, ScriptedPipe) {
     let command = ScriptedPipe(.command, camera: camera)
-    let session = CameraSession(command: command, events: ScriptedPipe(.events, camera: camera))
+    let events = ScriptedPipe(.events, camera: camera)
+    let session = CameraSession(command: command, events: events, eventSettle: .zero,
+                                keepAliveInterval: .seconds(3_600))
     _ = try await session.connect(id: UUID())
-    return (session, command)
+    return (session, command, events)
 }
 
-@Test func connectOpensSessionBeforeReadingDeviceInfo() async throws {
-    let (session, command) = try await connectedSession(.z50II(openResponse: PTP.responseSessionAlreadyOpen))
+@Test func connectPrimesEventChannelAndOpensSessionBeforeDeviceInfo() async throws {
+    let (session, command, events) = try await connectedSession(.z50II(openResponse: PTP.responseSessionAlreadyOpen))
     defer { session.cancel() }
     #expect(Array(command.recordedOperations().prefix(2)) == [.open, .device])
+    #expect(events.recordedEventPackets() == [3, PTP.ping])
+    let opened = try #require(command.openedSessions().first)
+    #expect((1...0x7FFF_FFFF).contains(opened))
 }
 
 @Test func browseRecursesFromRootAndReturnsNewestPhotosFirst() async throws {
-    let (session, command) = try await connectedSession(.z50II())
+    let (session, command, _) = try await connectedSession(.z50II())
     defer { session.cancel() }
     let count = try await session.browse()
     #expect(count == 3)
@@ -238,7 +254,7 @@ private func connectedSession(_ camera: ScriptedCamera)
 
 @Test func fetchStreamsPartialChunksAndVerifiesOriginal() async throws {
     let camera = ScriptedCamera.z50II()
-    let (session, command) = try await connectedSession(camera)
+    let (session, command, _) = try await connectedSession(camera)
     defer { session.cancel() }
     let count = try await session.browse()
     #expect(count == 3)
@@ -256,7 +272,7 @@ private func connectedSession(_ camera: ScriptedCamera)
 
 @Test func fetchFallsBackToWholeObjectWhenPartialReadIsUnsupported() async throws {
     let camera = ScriptedCamera.z50II(rejectPartial: true)
-    let (session, command) = try await connectedSession(camera)
+    let (session, command, _) = try await connectedSession(camera)
     defer { session.cancel() }
     let count = try await session.browse()
     #expect(count == 3)

@@ -10,13 +10,15 @@ import ImageCore
 final class WiFiPipe: CameraPipe {
     private let link: NWConnection
     private let queue = DispatchQueue(label: "photo.wifi")
-    init(address: String) {
+    private let settle: Duration
+    init(address: String, settle: Duration = .milliseconds(350)) {
         let tcp = NWProtocolTCP.Options()
         tcp.noDelay = true
         tcp.connectionTimeout = 10
         let parameters = NWParameters(tls: nil, tcp: tcp)
         parameters.requiredInterfaceType = .wifi
         link = NWConnection(host: NWEndpoint.Host(address), port: 15740, using: parameters)
+        self.settle = settle
     }
 
     private let started = OSAllocatedUnfairLock(initialState: false)
@@ -41,12 +43,12 @@ final class WiFiPipe: CameraPipe {
         if startIfNeeded() {
             // EXPEED bodies can drop a new PTP/IP peer that talks immediately
             // after accepting TCP. Start connecting first, then let the link settle.
-            do { try await Task.sleep(for: .milliseconds(350)) }
+            do { try await Task.sleep(for: settle) }
             catch { throw CameraError("连接已取消。") }
         }
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             link.send(content: data, completion: .contentProcessed { error in
-                if error != nil { continuation.resume(throwing: CameraError("无法连接。请确认 iPhone 已加入机身热点，并允许本地网络访问。")) }
+                if error != nil { continuation.resume(throwing: CameraError("无法连接相机。请确认 iPhone 已加入相机热点，并在相机上停留在 Wi‑Fi 连接画面。")) }
                 else { continuation.resume() }
             })
         }
@@ -66,7 +68,7 @@ final class WiFiPipe: CameraPipe {
                     if let data, !data.isEmpty {
                         continuation.resume(returning: data)
                     } else if error != nil || complete {
-                        continuation.resume(throwing: CameraError("连接中断或超时。请唤醒相机，并确认机身允许 PTP/IP 访问。"))
+                        continuation.resume(throwing: CameraError("与相机的连接中断或超时。请唤醒相机并保持在 Wi‑Fi 连接画面，等待约 10 秒后重试。"))
                     } else {
                         continuation.resume(returning: Data())
                     }

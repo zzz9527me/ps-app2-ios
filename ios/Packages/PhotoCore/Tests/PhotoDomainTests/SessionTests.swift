@@ -49,7 +49,7 @@ private func camera(_ model: String) -> Data {
         input += reply(6, card) + reply(7, info) + reply(8, pixels)
         input += reply(9, changed ? info + Data([1]) : info)
         let pipe = Replay(input)
-        let event = Replay(PTP.packet(4) + PTP.packet(13) + PTP.packet(8,Data([5,64,0,0,0,0,1,0,1,0])))
+        let event = Replay(PTP.packet(4) + PTP.packet(PTP.pong) + PTP.packet(13) + PTP.packet(8,Data([5,64,0,0,0,0,1,0,1,0])))
         let session = CameraSession(command: pipe, events: event)
         let device = try await session.connect(id: UUID())
         #expect(device.suffix == "5678")

@@ -16,6 +16,8 @@ import ImageCore
     var status = ""
     var problem: String?
     var job: Task<Void,Never>?
+    var cooldownRemaining = 0
+    private var cooldownTask: Task<Void,Never>?
     var transferred = 0
     var busy: Bool { job != nil }
     var picked: [PTPPhoto] { photos.filter { selected.contains($0.id) } }
@@ -35,7 +37,30 @@ import ImageCore
         selected.removeAll()
         thumbs.removeAll()
         loaded = 0
+        if !message.isEmpty { problem = nil }
         status = message
+    }
+
+    private func resetCooldown() {
+        cooldownTask?.cancel()
+        cooldownTask = nil
+        cooldownRemaining = 0
+    }
+
+    /// Nikon needs roughly ten seconds to release a half-open PTP/IP session.
+    /// Keep the retry control disabled during that window instead of letting
+    /// rapid taps push the camera into a longer rejection state.
+    private func beginCooldown(_ seconds: Int = 10) {
+        cooldownTask?.cancel()
+        cooldownRemaining = seconds
+        cooldownTask = Task { [weak self] in
+            for remaining in stride(from: seconds - 1, through: 0, by: -1) {
+                do { try await Task.sleep(for: .seconds(1)) }
+                catch { return }
+                guard let self else { return }
+                self.cooldownRemaining = remaining
+            }
+        }
     }
 
     private func run(_ operation: @escaping @MainActor (CameraSession) async throws -> Void) {
@@ -53,23 +78,64 @@ import ImageCore
         }
     }
     func connect(_ host: String) {
-        guard CameraPolicy.local(host), !busy else { return }
+        let host = host.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard CameraPolicy.local(host), !busy, cooldownRemaining == 0 else { return }
         disconnect()
-        session = CameraSession(command: WiFiPipe(address: host), events: WiFiPipe(address: host))
-        status = "正在确认机型和读取能力…"
-        run { camera in
-            let key = "camera.initiator"
-            let id = UserDefaults.standard.string(forKey: key).flatMap(UUID.init(uuidString:)) ?? UUID()
-            UserDefaults.standard.set(id.uuidString, forKey: key)
-            let found = try await camera.connect(id: id)
-            try Task.checkCancellation()
-            self.device = found
-            self.monitor = Task { [weak self] in
-                do { try await camera.monitorStorage() }
-                catch {
-                    guard !Task.isCancelled, let self, self.session === camera else { return }
-                    self.problem = error.localizedDescription
-                    self.disconnect()
+        resetCooldown()
+        problem = nil
+        job = Task {
+            defer { job = nil; importing = false }
+            do {
+                // Give DHCP and the iPhone Wi-Fi route a moment before opening
+                // the camera's single PTP/IP command channel.
+                status = "等待相机 Wi‑Fi 网络就绪…"
+                try await Task.sleep(for: .milliseconds(800))
+                var lastError: Error?
+                for attempt in 0..<2 {
+                    try Task.checkCancellation()
+                    let camera = CameraSession(
+                        command: WiFiPipe(address: host),
+                        events: WiFiPipe(address: host, settle: .zero)
+                    )
+                    session = camera
+                    status = attempt == 0 ? "正在识别 Z50II 并核对机身…" : "正在重新建立相机会话…"
+                    do {
+                        // AP firmware conflicts with a reused initiator GUID.
+                        // A fresh identity is required for every attempt.
+                        let found = try await camera.connect(id: UUID())
+                        try Task.checkCancellation()
+                        device = found
+                        problem = nil
+                        status = ""
+                        resetCooldown()
+                        monitor = Task { [weak self] in
+                            do { try await camera.monitorStorage() }
+                            catch {
+                                guard !Task.isCancelled, let self, self.session === camera else { return }
+                                self.problem = error.localizedDescription
+                                self.disconnect()
+                                self.beginCooldown()
+                            }
+                        }
+                        return
+                    } catch {
+                        camera.cancel()
+                        lastError = error
+                        if Task.isCancelled { throw CancellationError() }
+                        guard attempt == 0 else { break }
+                        session = nil
+                        status = "连接未完成，正在释放相机上的残留会话…"
+                        try await Task.sleep(for: .seconds(1))
+                    }
+                }
+                throw lastError ?? CameraError("连接相机超时，请确认手机仍连接相机 Wi‑Fi。")
+            } catch {
+                if Task.isCancelled || error is CancellationError {
+                    disconnect("已停止连接。")
+                } else {
+                    problem = error.localizedDescription
+                    disconnect()
+                    beginCooldown()
                 }
             }
         }
@@ -180,12 +246,13 @@ struct CameraView: View {
     @State private var album = false
     @State private var preview: PTPPhoto?
     @State private var filter = ""
+    @State private var showAddress = false
     private var visible: [PTPPhoto] { browser.photos.filter { filter.isEmpty || $0.format == filter } }
     private var bytes: Int64 { browser.picked.reduce(0) { $0 + Int64($1.size) } }
     var body: some View {
         NavigationStack {
             content
-            .navigationTitle("Z50II 无线直连").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("连接尼康相机").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("完成") { dismiss() }.disabled(browser.busy)
@@ -218,17 +285,12 @@ struct CameraView: View {
     private var content: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                if let device = browser.device { connected(device) }
-                else { setup }
-                if !browser.status.isEmpty {
-                    HStack {
-                        if browser.busy { ProgressView() }
-                        Text(browser.status)
-                    }.font(.subheadline)
-                    if browser.importing { Text(ByteCountFormatter.string(fromByteCount: Int64(browser.transferred), countStyle: .file)).monospacedDigit() }
-                }
-                if let reason = browser.problem {
-                    Label(reason, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                if let device = browser.device {
+                    connected(device)
+                    activity
+                    if let reason = browser.problem { issue(reason) }
+                } else {
+                    setup
                 }
                 if !browser.summaries.isEmpty {
                     SectionTitle("本次入库", browser.summaries.filter { $0.shotID != nil }.count)
@@ -260,26 +322,166 @@ struct CameraView: View {
     }
 
     private var setup: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Label("Z50II Wi-Fi 传图  ·  只读 PTP/IP", systemImage: "camera.fill").foregroundStyle(Color.gold).font(.headline)
-            Text("1. 在相机打开“网络菜单 → 连接到电脑”，选择或创建“直接连接到计算机”的配置并启动连接。")
-            Text("2. 在 iPhone 的“设置 → Wi-Fi”加入相机屏幕显示的网络。提示无互联网时选择保持连接。")
-            Text("3. 若 SnapBridge 或 NX MobileAir 正在占用相机，先退出它的连接，再回到这里。")
-            Text("相机热点直连通常使用 192.168.1.1；相机加入路由器时，请填写机身显示的局域网地址。")
-            TextField("相机局域网地址（通常为 192.168.1.1）", text: $address)
-                .keyboardType(.numbersAndPunctuation).textInputAutocapitalization(.never).autocorrectionDisabled()
-                .padding(16).background(Color.panel, in: RoundedRectangle(cornerRadius: 14)).accessibilityIdentifier("camera.host")
-            Button("连接 Z50II") {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .center, spacing: 15) {
+                Image(systemName: "wifi")
+                    .font(.system(size: 27, weight: .semibold))
+                    .foregroundStyle(Color.gold)
+                    .frame(width: 62, height: 62)
+                    .background(Color.gold.opacity(0.12), in: RoundedRectangle(cornerRadius: 19, style: .continuous))
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("Z50II 无线传图").font(.title2.bold())
+                    Text("相机热点直连 · 只读 PTP/IP").font(.footnote).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 4)
+                Text("AP")
+                    .font(.system(.caption, design: .monospaced, weight: .bold))
+                    .foregroundStyle(.black)
+                    .padding(.horizontal, 11).padding(.vertical, 6)
+                    .background(Color.gold, in: Capsule())
+            }
+            .padding(19)
+            .background(
+                LinearGradient(colors: [Color.panel, Color(hex: "24231F")], startPoint: .topLeading, endPoint: .bottomTrailing),
+                in: RoundedRectangle(cornerRadius: 23, style: .continuous)
+            )
+            .overlay(RoundedRectangle(cornerRadius: 23).stroke(Color.white.opacity(0.07), lineWidth: 1))
+
+            VStack(alignment: .leading, spacing: 15) {
+                HStack {
+                    Text("连接步骤").font(.headline)
+                    Spacer()
+                    Text("通常约 15 秒").font(.caption).foregroundStyle(.secondary)
+                }
+                guideStep("1", title: "相机开启 AP 热点",
+                          detail: "网络菜单 → 连接至智能设备 → Wi‑Fi 连接（AP 模式），停留在连接画面。")
+                guideStep("2", title: "iPhone 加入相机 Wi‑Fi",
+                          detail: "在系统“设置 → Wi‑Fi”选择相机显示的网络；无互联网时选择保持连接。")
+                guideStep("3", title: "连接并确认机身",
+                          detail: "退出可能占用相机的 SnapBridge 或 NX MobileAir，再回到这里点击下方按钮。")
+            }
+            .padding(18)
+            .background(Color.panel, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+
+            if browser.busy || !browser.status.isEmpty { activity }
+            if let reason = browser.problem { issue(reason) }
+
+            Button {
                 let host = address.trimmingCharacters(in: .whitespacesAndNewlines)
                 address = host
                 browser.connect(host)
+            } label: {
+                HStack(spacing: 9) {
+                    if browser.busy {
+                        ProgressView().tint(.black)
+                    } else {
+                        Image(systemName: browser.cooldownRemaining > 0 ? "clock" : "link")
+                    }
+                    Text(connectButtonTitle)
+                }
             }
             .buttonStyle(Primary())
-            .disabled(!CameraPolicy.local(address.trimmingCharacters(in: .whitespacesAndNewlines)) || browser.busy)
+            .disabled(!CameraPolicy.local(address.trimmingCharacters(in: .whitespacesAndNewlines)) || browser.busy || browser.cooldownRemaining > 0)
             .accessibilityIdentifier("camera.connect")
-            Text("只访问这个局域网地址，不扫描蓝牙，也不写入存储卡。")
+
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) { showAddress.toggle() }
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "slider.horizontal.3").foregroundStyle(Color.gold)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("连接地址").font(.subheadline.weight(.medium)).foregroundStyle(.white)
+                        Text(address.isEmpty ? "未填写" : address).font(.caption.monospaced()).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.down")
+                        .font(.caption.bold()).foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(showAddress ? 180 : 0))
+                }
+                .padding(16)
+                .background(Color.panel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            }
+            .buttonStyle(.plain).disabled(browser.busy)
+            .accessibilityIdentifier("camera.advanced")
+
+            if showAddress {
+                VStack(alignment: .leading, spacing: 9) {
+                    TextField("相机局域网地址", text: $address)
+                        .keyboardType(.numbersAndPunctuation)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .padding(15)
+                        .background(Color.panel, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                        .accessibilityIdentifier("camera.host")
+                    Text("相机热点直连默认是 192.168.1.1；仅相机接入同一路由器时，才需改成机身显示的实际地址。")
+                        .font(.caption).foregroundStyle(.secondary).lineSpacing(3)
+                }
+            }
+
+            Label("只读访问，不扫描蓝牙，不删除或改写相机文件", systemImage: "checkmark.shield")
                 .font(.footnote).foregroundStyle(.secondary)
-        }.font(.subheadline).lineSpacing(4)
+                .frame(maxWidth: .infinity, alignment: .center)
+                .padding(.top, 2)
+        }
+    }
+
+    private var connectButtonTitle: String {
+        if browser.busy { return "正在连接相机…" }
+        if browser.cooldownRemaining > 0 { return "请等待 \(browser.cooldownRemaining) 秒后重试" }
+        return "连接 Z50II"
+    }
+
+    private func guideStep(_ number: String, title: String, detail: String) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Text(number)
+                .font(.system(size: 12, weight: .bold, design: .rounded))
+                .foregroundStyle(.black)
+                .frame(width: 27, height: 27)
+                .background(Color.gold, in: Circle())
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.subheadline.weight(.semibold))
+                Text(detail).font(.footnote).foregroundStyle(.secondary).lineSpacing(3)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    @ViewBuilder private var activity: some View {
+        if !browser.status.isEmpty {
+            HStack(alignment: .center, spacing: 12) {
+                if browser.busy { ProgressView().tint(Color.gold) }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(browser.status).font(.subheadline.weight(.medium))
+                    if browser.importing { Text(ByteCountFormatter.string(fromByteCount: Int64(browser.transferred), countStyle: .file)).monospacedDigit().font(.caption).foregroundStyle(.secondary) }
+                    else if browser.busy && browser.device == nil { Text("请保持相机停留在 Wi‑Fi 连接画面").font(.caption).foregroundStyle(.secondary) }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(15)
+            .background(Color.gold.opacity(0.09), in: RoundedRectangle(cornerRadius: 17, style: .continuous))
+        }
+    }
+
+    private func issue(_ reason: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 9) {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                Text("连接未完成").font(.subheadline.weight(.semibold))
+            }
+            Text(reason).font(.footnote).foregroundStyle(.secondary).lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true)
+            if browser.cooldownRemaining > 0 {
+                Text("请等待 \(browser.cooldownRemaining) 秒，让相机释放残留会话。连续点击会延长恢复时间。")
+                    .font(.caption.weight(.medium)).foregroundStyle(Color.gold)
+            } else {
+                Text("确认手机仍连接相机 Wi‑Fi，并让相机停留在 Wi‑Fi 连接等待画面。")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .padding(15)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 17, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 17).stroke(Color.orange.opacity(0.25), lineWidth: 1))
     }
 
     @ViewBuilder private func connected(_ device: PTPDevice) -> some View {
