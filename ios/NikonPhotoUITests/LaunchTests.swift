@@ -40,6 +40,19 @@ final class LaunchTests: XCTestCase {
     }
 
     @MainActor
+    func testTonalRecipeLibraryOpensCameraSyncGuide() {
+        let app = isolatedApp()
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "show-cloud"]
+        app.launch()
+        let recipe = app.buttons["recipe.library.soft-portrait"]
+        XCTAssertTrue(recipe.waitForExistence(timeout: 12))
+        recipe.tap()
+        XCTAssertTrue(app.buttons["recipe.sync.connect"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["柔和人像"].exists)
+        XCTAssertFalse(XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch.exists)
+    }
+
+    @MainActor
     func testLaunchOpensLibraryWithoutPermissionPrompts() {
         let app = isolatedApp()
         app.launch()

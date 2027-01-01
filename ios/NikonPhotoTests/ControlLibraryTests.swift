@@ -33,6 +33,15 @@ private final class ControlResponse: URLProtocol, @unchecked Sendable {
 }
 
 @MainActor final class ControlLibraryTests: XCTestCase {
+    func testBundledTonalCatalogContainsValidCameraPayloads() throws {
+        let catalog = TonalRecipeCollection.bundled
+        XCTAssertEqual(catalog.count, 121)
+        XCTAssertEqual(catalog.presets.count, 121)
+        XCTAssertTrue(catalog.presets.allSatisfy(\.availableForCamera))
+        XCTAssertTrue(catalog.presets.contains(where: { $0.id == "soft-portrait" && $0.name == "柔和人像" }))
+        XCTAssertEqual(Set(catalog.presets.compactMap { $0.wirePayload?.count }), [614])
+    }
+
     func testDownloadAcceptsOnlyCompletePinnedOriginAndValidContent() async throws {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [ControlResponse.self]

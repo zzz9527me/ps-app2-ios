@@ -74,6 +74,11 @@ public enum PTP {
     public static let rootParent: UInt32 = 0xFFFFFFFF
     public static let ping: UInt32 = 13
     public static let pong: UInt32 = 14
+    public static let getDeviceProperty: UInt16 = 0x1015
+    public static let setDeviceProperty: UInt16 = 0x1016
+    public static let getPictureControl: UInt16 = 0x90CC
+    public static let setPictureControl: UInt16 = 0x90CD
+    public static let activePictureControl: UInt16 = 0xD200
     public static func le<T: FixedWidthInteger>(_ number: T) -> Data {
         withUnsafeBytes(of: number.littleEndian) { Data($0) }
     }
@@ -93,7 +98,10 @@ public enum PTP {
         return packet(1, payload)
     }
     public static func request(_ op: PTPOperation, transaction: UInt32, parameters: [UInt32]) -> Data {
-        var payload = le(UInt32(1)) + le(op.rawValue) + le(transaction)
+        request(opcode: op.rawValue, transaction: transaction, parameters: parameters)
+    }
+    public static func request(opcode: UInt16, transaction: UInt32, parameters: [UInt32], dataOut: Bool = false) -> Data {
+        var payload = le(UInt32(dataOut ? 2 : 1)) + le(opcode) + le(transaction)
         for p in parameters { payload.append(le(p)) }
         return packet(6, payload)
     }
@@ -111,6 +119,10 @@ public struct PTPDevice: Sendable, Equatable {
     public let model, firmware: String
     public let thumbnails: Bool
     public let supportsPartial: Bool
+    public let supportedOperations: Set<UInt16>
+    public var supportsPictureControlWrite: Bool {
+        supportedOperations.contains(PTP.getPictureControl) && supportedOperations.contains(PTP.setPictureControl)
+    }
     private let serial: String
     public var suffix: String { String(serial.suffix(4)) }
     public init(_ data: Data) throws {
@@ -135,6 +147,7 @@ public struct PTPDevice: Sendable, Equatable {
         }
         thumbnails = ops.contains(PTPOperation.thumbnail.rawValue)
         supportsPartial = ops.contains(PTPOperation.partial.rawValue)
+        supportedOperations = ops
     }
 }
 

@@ -16,6 +16,9 @@ struct CloudView: View {
     @State private var working: Task<Void,Never>?
     @State private var query = ""
     @State private var page = 0
+    @State private var category = "全部"
+    @State private var syncRecipe: TonalRecipe?
+    private let presets = TonalRecipeCollection.bundled.presets
     private var website: URL { international ? ControlFile.global : ControlFile.china }
     private var controls: [SavedControl] {
         library.data.controls.filter { query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) || $0.origin.localizedCaseInsensitiveContains(query) }
@@ -26,13 +29,13 @@ struct CloudView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     Picker("类型", selection: $page) {
-                        Text("官方配方").tag(0)
+                        Text("影调方案库").tag(0)
                         Text("优化校准文件").tag(1)
                     }.pickerStyle(.segmented).disabled(working != nil)
                     if page == 0 { recipes } else { fileLibrary }
                 }.page().padding(.top, 12)
             }
-            .navigationTitle("尼康云创与机身同步").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("色彩方案与相机同步").navigationBarTitleDisplayMode(.inline)
             .background(Color.night.ignoresSafeArea())
             .toolbar { Button("完成") { dismiss() }.disabled(working != nil) }
             .fileImporter(isPresented: $files, allowedContentTypes: [.data]) { result in
@@ -51,6 +54,7 @@ struct CloudView: View {
                 }
             }
             .message($message)
+            .sheet(item: $syncRecipe) { RecipeSyncView(recipe: $0) }
             .alert("从手机移除文件？", isPresented: presenting($removing), presenting: removing) { file in
                 Button("移除", role: .destructive) { run { store in try await store.removeControl(file); return nil } }
                 Button("取消", role: .cancel) {}
@@ -65,41 +69,83 @@ struct CloudView: View {
 
     private var recipes: some View {
         VStack(alignment: .leading, spacing: 20) {
-            VStack(alignment: .leading, spacing: 14) {
-                Image(systemName: "icloud.and.arrow.down").font(.largeTitle).foregroundStyle(Color.gold)
-                Text("Nikon Imaging Cloud").font(.title2.bold())
-                Text("在尼康官方页面选择配方，由联网的相机下载对应的云端优化校准。")
-                    .font(.subheadline).lineSpacing(4)
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Image(systemName: "camera.filters").font(.title2).foregroundStyle(Color.gold)
+                    Spacer()
+                    Text("\(presets.count) 款 · 可直接写入").font(.caption.bold()).foregroundStyle(.black)
+                        .padding(.horizontal, 10).padding(.vertical, 6).background(Color.gold, in: Capsule())
+                }
+                Text("影调方案库").font(.title2.bold())
+                Text("离线内置人像、风光、街拍、胶片、电影感、黑白等标准优化校准。选择方案后，可通过相机热点写入 Z50II 的 C1–C9，再从机身读回校验。")
+                    .font(.subheadline).foregroundStyle(.secondary).lineSpacing(3)
+            }.padding(18).background(LinearGradient(colors: [Color(hex: "263548"), .panel], startPoint: .topLeading,
+                                                    endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 21))
+
+            HStack {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("搜索方案名称或风格", text: $query)
+                if !query.isEmpty { Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }.foregroundStyle(.secondary) }
+            }.padding(.horizontal, 12).background(Color.panel, in: RoundedRectangle(cornerRadius: 14))
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(categories, id: \.self) { name in
+                        Button(name) { category = name }
+                            .font(.caption.bold()).foregroundStyle(category == name ? Color.black : Color.white)
+                            .padding(.horizontal, 12).padding(.vertical, 8)
+                            .background(category == name ? Color.gold : Color.panel, in: Capsule())
+                    }
+                }
+            }
+            HStack { SectionTitle("选择方案", filtered.count) }
+            if filtered.isEmpty { ContentUnavailableView("没有匹配的方案", systemImage: "camera.filters") }
+            LazyVStack(spacing: 12) { ForEach(filtered) { recipeRow($0) } }
+
+            VStack(alignment: .leading, spacing: 12) {
+                Text("更多尼康官方云创配方").font(.headline)
+                Text("官方 Imaging Recipe 可由尼康账号与联网相机直接同步。本入口继续使用尼康官方服务，不需要向本 App 提供账号密码。")
+                    .font(.footnote).foregroundStyle(.secondary).lineSpacing(3)
                 Picker("账号地区", selection: $international) {
                     Text("中国大陆").tag(false)
                     Text("国际站").tag(true)
                 }.pickerStyle(.segmented)
                 Link(destination: website) {
                     Label("打开尼康云创", systemImage: "arrow.up.right.square")
-                        .font(.headline).frame(maxWidth: .infinity, minHeight: 50).foregroundStyle(.black)
-                        .background(Color.gold, in: RoundedRectangle(cornerRadius: 15))
+                        .font(.subheadline.bold()).frame(maxWidth: .infinity, minHeight: 46).foregroundStyle(Color.gold)
+                        .background(Color.gold.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
                 }.accessibilityIdentifier("cloud.official")
-                Text(website.host ?? "").font(.caption.monospaced()).foregroundStyle(.secondary)
-            }.padding(18).background(LinearGradient(colors: [Color(hex: "263548"), .panel], startPoint: .topLeading,
-                                                    endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 21))
-            SectionTitle("在 Z50II 上使用")
-            step("1", "关联相机", "让手机和相机分别接入互联网。在机身网络菜单选择尼康云创，按提示使用尼康账号关联。")
-            step("2", "选择官方配方", "在尼康云创中查看样片，选择配方并将对应的优化校准添加到相机。")
-            step("3", "机身下载并选用", "保持机身联网并按提示下载。到“设定优化校准”中查看 Imaging Recipe（旧固件为“云优化校准”），核对名称后试拍。")
-            Text("登录、下载与机身同步由尼康完成。本 App 不接收账号密码，也不将访问网页记为下载或写入成功。")
-                .font(.footnote).foregroundStyle(.secondary)
+            }.padding(16).background(Color.panel, in: RoundedRectangle(cornerRadius: 18))
         }
     }
 
-    private func step(_ index: String, _ title: String, _ detail: String) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            Text(index).font(.callout.bold()).foregroundStyle(Color.gold).frame(width: 30,height: 30)
-                .background(Color.gold.opacity(0.12), in: Circle())
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.headline)
-                Text(detail).font(.subheadline).foregroundStyle(.secondary).lineSpacing(3)
-            }
+    private var categories: [String] {
+        var seen = Set<String>()
+        return ["全部"] + presets.compactMap { seen.insert($0.cat).inserted ? $0.cat : nil }
+    }
+    private var filtered: [TonalRecipe] {
+        presets.filter { recipe in
+            (category == "全部" || recipe.cat == category) &&
+            (query.isEmpty || [recipe.name, recipe.cat, recipe.desc].joined(separator: " ").localizedCaseInsensitiveContains(query))
         }
+    }
+    private func recipeRow(_ recipe: TonalRecipe) -> some View {
+        Button { syncRecipe = recipe } label: {
+            HStack(spacing: 14) {
+                Image(systemName: "camera.filters").font(.title3).foregroundStyle(Color.gold)
+                    .frame(width: 44, height: 52).background(Color.gold.opacity(0.1), in: RoundedRectangle(cornerRadius: 13))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(recipe.name).font(.headline).foregroundStyle(.white)
+                    Text(recipe.desc).font(.footnote).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.leading)
+                    Text(recipe.cat).font(.caption2.bold()).foregroundStyle(Color.gold)
+                }
+                Spacer(minLength: 4)
+                VStack(spacing: 3) {
+                    Image(systemName: "square.and.arrow.down").foregroundStyle(Color.gold)
+                    Text("同步").font(.caption2.bold()).foregroundStyle(Color.gold)
+                }
+            }.padding(14).background(Color.panel, in: RoundedRectangle(cornerRadius: 18))
+        }.buttonStyle(.plain).accessibilityIdentifier("recipe.library.\(recipe.id)")
     }
 
     @ViewBuilder private var fileLibrary: some View {
@@ -110,7 +156,7 @@ struct CloudView: View {
             Button("从文件导入 NP3") { files = true }.buttonStyle(Primary()).accessibilityIdentifier("control.import")
             DisclosureGroup("从尼康网站下载文件") {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("仅接受尼康站点提供的 HTTPS 原文件直链。网页、需要登录的地址和跳转链接请使用“官方配方”。")
+                    Text("仅接受尼康站点提供的 HTTPS 原文件直链。网页、需要登录的地址和跳转链接请使用“影调方案库”底部的官方云创入口。")
                         .font(.footnote).foregroundStyle(.secondary)
                     TextField("https://…/文件名.NP3", text: $link)
                         .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()

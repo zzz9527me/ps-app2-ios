@@ -15,12 +15,14 @@ private struct ScriptedCamera: Sendable {
     let children: [UInt32:[UInt32]]
     let openResponse: UInt16
     let rejectPartial: Bool
+    let pictureControls: [UInt32:Data]
+    let activePictureControl: UInt32?
 
     var deviceInfo: Data {
         let operations: [UInt16] = [
             PTPOperation.open.rawValue, PTPOperation.storage.rawValue, PTPOperation.list.rawValue,
             PTPOperation.info.rawValue, PTPOperation.object.rawValue, PTPOperation.thumbnail.rawValue,
-            PTPOperation.partial.rawValue
+            PTPOperation.partial.rawValue, PTP.getPictureControl, PTP.setPictureControl
         ]
         var data = PTP.le(UInt16(100)) + PTP.le(UInt32(0x10000)) + PTP.le(UInt16(0))
         data += PTP.string("standard")
@@ -42,7 +44,8 @@ private struct ScriptedCamera: Sendable {
         return data
     }
 
-    static func z50II(openResponse: UInt16 = PTP.responseOK, rejectPartial: Bool = false) -> ScriptedCamera {
+    static func z50II(openResponse: UInt16 = PTP.responseOK, rejectPartial: Bool = false,
+                      pictureControls: [UInt32:Data] = [:], activePictureControl: UInt32? = nil) -> ScriptedCamera {
         let dcim: UInt32 = 10, folder: UInt32 = 100, old: UInt32 = 20
         let heif: UInt32 = 30, raw: UInt32 = 40, movie: UInt32 = 99
         let objects: [UInt32:Object] = [
@@ -63,7 +66,8 @@ private struct ScriptedCamera: Sendable {
             folder: [heif, raw]
         ]
         return ScriptedCamera(objects: objects, children: children, openResponse: openResponse,
-                              rejectPartial: rejectPartial)
+                              rejectPartial: rejectPartial, pictureControls: pictureControls,
+                              activePictureControl: activePictureControl)
     }
 }
 
@@ -79,10 +83,17 @@ private final class ScriptedPipe: CameraPipe, @unchecked Sendable {
     private var operations = [(PTPOperation, UInt32)]()
     private var loggedInSessions = [UInt32]()
     private var eventPackets = [UInt32]()
+    private var slots: [UInt32:Data]
+    private var activeControl: UInt32?
+    private var vendorOperations = [UInt16]()
+    private var pendingVendor: (opcode: UInt16, transaction: UInt32, parameters: [UInt32])?
+    private var pendingTransfer: (transaction: UInt32, length: Int)?
 
     init(_ role: Role, camera: ScriptedCamera) {
         self.role = role
         self.camera = camera
+        slots = camera.pictureControls
+        activeControl = camera.activePictureControl
     }
 
     func cancel() { lock.withLock { cancelled = true } }
@@ -105,6 +116,7 @@ private final class ScriptedPipe: CameraPipe, @unchecked Sendable {
     func recordedOperations() -> [PTPOperation] { lock.withLock { operations.map { $0.0 } } }
     func openedSessions() -> [UInt32] { lock.withLock { loggedInSessions } }
     func recordedEventPackets() -> [UInt32] { lock.withLock { eventPackets } }
+    func recordedVendorOperations() -> [UInt16] { lock.withLock { vendorOperations } }
 
     private func split(_ data: Data) throws -> (UInt32, Data) {
         var reader = PTPReader(data)
@@ -162,14 +174,60 @@ private final class ScriptedPipe: CameraPipe, @unchecked Sendable {
             // InitCommandAck with the same 26-byte payload shape as the real replay fixture.
             return PTP.packet(2, PTP.le(UInt32(77)) + Data(repeating: 0, count: 22))
         }
+        if type == 9 {
+            var transfer = PTPReader(body)
+            let tx = try transfer.take(UInt32.self)
+            let length = Int(try transfer.take(UInt64.self))
+            guard transfer.remaining == 0, length <= 4_096 else { throw CameraError("invalid data-out start") }
+            lock.withLock { pendingTransfer = (tx, length) }
+            return Data()
+        }
+        if type == 12 {
+            var transfer = PTPReader(body)
+            let tx = try transfer.take(UInt32.self)
+            let payload = Data(body.dropFirst(4))
+            let accepted = lock.withLock { () -> Bool in
+                guard let waiting = pendingTransfer, waiting.transaction == tx, waiting.length == payload.count,
+                      let pending = pendingVendor, pending.transaction == tx else { return false }
+                pendingTransfer = nil
+                pendingVendor = nil
+                if pending.opcode == PTP.setPictureControl, let profile = pending.parameters.first {
+                    slots[profile] = payload
+                } else if pending.opcode == PTP.setDeviceProperty,
+                          pending.parameters.first == UInt32(PTP.activePictureControl), payload.count >= 2 {
+                    let bytes = [UInt8](payload)
+                    activeControl = UInt32(bytes[0]) | UInt32(bytes[1]) << 8
+                }
+                return true
+            }
+            return response(tx, code: accepted ? PTP.responseOK : 0x201D)
+        }
         guard type == 6 else { throw CameraError("unexpected packet type \(type)") }
         var reader = PTPReader(body)
         _ = try reader.take(UInt32.self)
         let raw = try reader.take(UInt16.self)
-        guard let operation = PTPOperation(rawValue: raw) else { throw CameraError("unexpected operation") }
         let transaction = try reader.take(UInt32.self)
         var parameters = [UInt32]()
         while reader.remaining > 0 { parameters.append(try reader.take(UInt32.self)) }
+        guard let operation = PTPOperation(rawValue: raw) else {
+            lock.withLock { vendorOperations.append(raw) }
+            switch raw {
+            case PTP.getPictureControl:
+                guard let profile = parameters.first else { return response(transaction, code: 0x201D) }
+                guard let payload = lock.withLock({ slots[profile] }) else { return response(transaction, code: 0x2005) }
+                return dataResponse(transaction, payload: payload)
+            case PTP.setPictureControl, PTP.setDeviceProperty:
+                lock.withLock { pendingVendor = (raw, transaction, parameters) }
+                return Data()
+            case PTP.getDeviceProperty:
+                guard parameters.first == UInt32(PTP.activePictureControl), let active = lock.withLock({ activeControl }) else {
+                    return response(transaction, code: 0x2005)
+                }
+                return dataResponse(transaction, payload: PTP.le(UInt16(active)))
+            default:
+                return response(transaction, code: 0x2005)
+            }
+        }
         lock.withLock { operations.append((operation, transaction)) }
 
         switch operation {
@@ -226,6 +284,14 @@ private func connectedSession(_ camera: ScriptedCamera)
                                 keepAliveInterval: .seconds(3_600))
     _ = try await session.connect(id: UUID())
     return (session, command, events)
+}
+
+private func controlWire(_ name: String, marker: UInt8) -> Data {
+    var bytes = [UInt8](repeating: 0, count: PictureControlWire.fullLength)
+    bytes[0] = 2
+    for (index, byte) in Array(name.utf8).prefix(19).enumerated() { bytes[2 + index] = byte }
+    bytes[36] = marker
+    return Data(bytes)
 }
 
 @Test func connectPrimesEventChannelAndOpensSessionBeforeDeviceInfo() async throws {
@@ -286,4 +352,28 @@ private func connectedSession(_ camera: ScriptedCamera)
     #expect(progress.values.last == item.size)
     let reads = command.recordedOperations().filter { $0 == .partial || $0 == .object }
     #expect(reads == [.partial, .object])
+}
+
+@Test func pictureControlWritesC2WithDataOutAndVerifiesReadbackAndActivation() async throws {
+    let old = controlWire("OLD LOOK", marker: 7)
+    let replacement = controlWire("NIGHT FILM", marker: 77)
+    let camera = ScriptedCamera.z50II(pictureControls: [201: old], activePictureControl: 201)
+    let (session, command, _) = try await connectedSession(camera)
+    defer { session.cancel() }
+
+    let before = try await session.pictureControlSlots()
+    #expect(before.count == 9)
+    #expect(before[0].populated && before[0].active && before[0].name == "OLD LOOK")
+    #expect(!before[1].populated && !before[1].active)
+
+    let result = try await session.writePictureControl(replacement, to: 2, activate: true)
+    #expect(result == PictureControlWriteResult(verified: true, active: true))
+    let after = try await session.pictureControlSlots()
+    #expect(!after[0].active)
+    #expect(after[1].populated && after[1].active && after[1].name == "NIGHT FILM")
+    #expect(after[1].wire == replacement)
+    let vendor = command.recordedVendorOperations()
+    #expect(vendor.contains(PTP.setPictureControl))
+    #expect(vendor.contains(PTP.setDeviceProperty))
+    #expect(vendor.filter { $0 == PTP.getPictureControl }.count >= 10)
 }

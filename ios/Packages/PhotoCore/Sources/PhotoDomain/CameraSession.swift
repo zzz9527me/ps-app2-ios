@@ -37,6 +37,7 @@ public actor CameraSession {
     private var loaded = [UInt32:PTPPhoto]()
     private var cursor = 0
     private var canReadPartially = false
+    private var canManagePictureControls = false
 
     public init(command: any CameraPipe, events: any CameraPipe,
                 eventSettle: Duration = .milliseconds(650), keepAliveInterval: Duration = .seconds(20)) {
@@ -84,10 +85,12 @@ public actor CameraSession {
             connected = true
             let device = try PTPDevice(await execute(.device))
             canReadPartially = device.supportsPartial
+            canManagePictureControls = device.supportsPictureControlWrite
             return device
         } catch {
             connected = false
             canReadPartially = false
+            canManagePictureControls = false
             cancel()
             throw error
         }
@@ -227,13 +230,96 @@ public actor CameraSession {
         try Task.checkCancellation()
         success = true
     }
+
+    // MARK: - In-camera custom Picture Controls (C1–C9)
+
+    /// Read the nine custom slots advertised by Nikon operation codes 0x90CC/0x90CD.
+    public func pictureControlSlots() async throws -> [CameraPictureControlSlot] {
+        guard canManagePictureControls else {
+            throw CameraError("此机身或固件没有公布自定义优化校准读写能力。")
+        }
+        try begin()
+        defer { busy = false }
+        let active = try? await activePictureControlID()
+        var result = [CameraPictureControlSlot]()
+        for slot in 1...9 {
+            let profile = UInt32(200 + slot)
+            if let raw = try? await execute(opcode: PTP.getPictureControl, [profile, 0], limit: 2_048),
+               PictureControlWire.isValid(raw) {
+                result.append(CameraPictureControlSlot(
+                    slot: slot, populated: true, active: active == profile,
+                    name: PictureControlWire.name(in: raw), wire: raw
+                ))
+            } else {
+                result.append(CameraPictureControlSlot(
+                    slot: slot, populated: false, active: active == profile, name: nil, wire: nil
+                ))
+            }
+        }
+        return result
+    }
+
+    /// Write C1–C9 with 0x90CD and require a matching 0x90CC read-back. Activation
+    /// through 0xD200 is optional and is confirmed by reading the property back.
+    public func writePictureControl(_ payload: Data, to slot: Int, activate: Bool = false) async throws -> PictureControlWriteResult {
+        guard canManagePictureControls else {
+            throw CameraError("此机身或固件没有公布自定义优化校准读写能力，可改用存储卡导入。")
+        }
+        guard (1...9).contains(slot) else { throw CameraError("请选择相机 C1–C9 中的一个槽位。") }
+        guard PictureControlWire.isValid(payload) else {
+            throw CameraError("这份方案不是相机可直接写入的 36 或 614 字节标准优化校准。")
+        }
+        try begin()
+        defer { busy = false }
+        let profile = UInt32(200 + slot)
+        _ = try await execute(opcode: PTP.setPictureControl, [profile, 0], limit: 0, dataOut: payload)
+        var verified = false
+        for attempt in 0..<2 {
+            if attempt > 0 { try await Task.sleep(for: .milliseconds(250)) }
+            if let readback = try? await execute(opcode: PTP.getPictureControl, [profile, 0], limit: 2_048),
+               PictureControlWire.verified(written: payload, readback: readback) {
+                verified = true
+                break
+            }
+        }
+        var active = false
+        if verified && activate {
+            let value = PTP.le(UInt16(profile))
+            _ = try await execute(opcode: PTP.setDeviceProperty, [UInt32(PTP.activePictureControl)], limit: 0, dataOut: value)
+            active = try await activePictureControlID() == profile
+        }
+        return PictureControlWriteResult(verified: verified, active: active)
+    }
+
+    private func activePictureControlID() async throws -> UInt32? {
+        let raw = try await execute(opcode: PTP.getDeviceProperty, [UInt32(PTP.activePictureControl)], limit: 16)
+        let bytes = [UInt8](raw)
+        if bytes.count >= 2 { return UInt32(bytes[0]) | UInt32(bytes[1]) << 8 }
+        if let first = bytes.first { return UInt32(first) }
+        return nil
+    }
+
     @discardableResult
     private func execute(_ op: PTPOperation, _ params: [UInt32] = [], limit: Int = 262_144,
                          expected: Int? = nil, acceptedResponses: Set<UInt16> = [PTP.responseOK],
                          output: FileHandle? = nil, progress: @Sendable (Int) -> Void = { _ in }) async throws -> Data {
+        try await execute(opcode: op.rawValue, params, limit: limit, expected: expected,
+                          acceptedResponses: acceptedResponses, output: output, progress: progress)
+    }
+
+    @discardableResult
+    private func execute(opcode: UInt16, _ params: [UInt32] = [], limit: Int = 262_144,
+                         expected: Int? = nil, acceptedResponses: Set<UInt16> = [PTP.responseOK],
+                         dataOut: Data? = nil, output: FileHandle? = nil,
+                         progress: @Sendable (Int) -> Void = { _ in }) async throws -> Data {
         try Task.checkCancellation()
         transaction = transaction == .max ? 1 : transaction + 1
-        try await command.write(PTP.request(op, transaction: transaction, parameters: params))
+        let tx = transaction
+        try await command.write(PTP.request(opcode: opcode, transaction: tx, parameters: params, dataOut: dataOut != nil))
+        if let dataOut {
+            try await command.write(PTP.packet(9, PTP.le(tx) + PTP.le(UInt64(dataOut.count))))
+            try await command.write(PTP.packet(12, PTP.le(tx) + dataOut))
+        }
         var transfer = PTPTransfer(transaction: transaction, limit: limit,
                                    expected: output == nil ? expected : limit,
                                    acceptedResponses: acceptedResponses)

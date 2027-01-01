@@ -30,8 +30,8 @@ struct RecipesView: View {
                     Button { draft = Recipe() } label: { RoundIcon("plus") }.accessibilityLabel("新建个人方案")
                 }
                 Button { cloud = true } label: {
-                    ActionRow(symbol: "icloud.and.arrow.down", title: "尼康云创与机身同步",
-                              detail: "官方配方  ·  优化校准文件 \(library.data.controls.count)")
+                    ActionRow(symbol: "camera.filters", title: "影调方案库与相机同步",
+                              detail: "\(TonalRecipeCollection.bundled.count) 款可写入方案  ·  已导入 NP3 \(library.data.controls.count)")
                 }.buttonStyle(.plain).accessibilityIdentifier("cloud.open")
                 if library.data.recipes.isEmpty { introduction }
                 else {
